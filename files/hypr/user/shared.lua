@@ -81,6 +81,9 @@ hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("~/.local/bin/ocr-region"), { descr
 -- Monitor utility (nwg-displays) opens as a floating settings window
 hl.window_rule({ match = { class = "^(nwg-displays)$" }, float = true, center = true, size = { "monitor_w*0.6", "monitor_h*0.7" } })
 
+-- Noctalia comes back by itself if it dies, and after Hyprland restarts (noctalia-keeper says why)
+hl.on("hyprland.start", function () hl.exec_cmd("~/.local/bin/noctalia-keeper") end)
+
 -- Lock screen: qylock (Quickshell) via hypridle. Super+L and the session menu send
 -- `loginctl lock-session`; hypridle runs ~/.local/bin/lock-screen and also locks before sleep.
 -- allow_session_lock_restore lets a crashed lock screen be restarted while staying locked.

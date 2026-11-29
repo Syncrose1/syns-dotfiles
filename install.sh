@@ -433,6 +433,7 @@ MANAGED=(
     .local/bin/lock-screen
     .local/bin/lock-theme
     .local/bin/syns-host-init
+    .local/bin/noctalia-keeper
     .local/bin/desktop-widgets-everywhere
     .local/share/quickshell-lockscreen
     .local/share/qylock
@@ -516,11 +517,11 @@ fi
 run cp "$SRC/kitty/kitty.conf" "$HOME/.config/kitty/kitty.conf"
 run cp "$SRC/uwsm/env" "$HOME/.config/uwsm/env"
 run install -m755 "$SRC/bin/bar-scroll" "$SRC/bin/sync-cachyos-config" "$SRC/bin/ocr-region" \
-    "$SRC/bin/lock-screen" "$SRC/bin/lock-theme" "$SRC/bin/syns-host-init" "$SRC/bin/desktop-widgets-everywhere" "$HOME/.local/bin/"
+    "$SRC/bin/lock-screen" "$SRC/bin/lock-theme" "$SRC/bin/syns-host-init" "$SRC/bin/desktop-widgets-everywhere" "$SRC/bin/noctalia-keeper" "$HOME/.local/bin/"
 run cp "$SRC/hypr/hypridle.conf" "$HOME/.config/hypr/hypridle.conf"
 run mkdir -p "$HOME/.local/share/applications"
 run cp "$SRC/applications/nwg-displays.desktop" "$HOME/.local/share/applications/"  # searchable as "Monitor Settings"
-ok "Keybinds, workspaces, theming, kitty, bar scrolling, OCR, lock wiring and sync script"
+ok "Keybinds, workspaces, theming, kitty, bar scrolling, OCR, lock wiring, sync script and Noctalia keeper"
 
 # ---------- this machine ----------
 HOST=${SYNS_NOCTALIA_HOST:-$(cat /etc/hostname 2>/dev/null || hostname)}
