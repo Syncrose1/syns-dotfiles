@@ -1,0 +1,374 @@
+diff --git a/modules/common/models/gCloud/GCloudTranslate.qml b/modules/common/models/gCloud/GCloudTranslate.qml
+index 01604ac..472d0d1 100644
+--- a/modules/common/models/gCloud/GCloudTranslate.qml
++++ b/modules/common/models/gCloud/GCloudTranslate.qml
+@@ -1,54 +1,28 @@
+ pragma ComponentBehavior: Bound
+ import QtQuick
++import qs.modules.common
+ import qs.modules.common.functions
+ import qs.modules.common.utils
+ import qs.services
+ import ".."
+ 
++// Syn's dotfiles patch: translates with translate-shell (scripts/screenTranslate/local_translate.py)
++// instead of Google Cloud Translate: no key or account. outputData keeps the Cloud shape,
++// {"translations": [{"translatedText"}]}, in the same order as the strings.
+ GCloudApi {
+     id: root
+ 
+-    property list<string> pendingStrings
+-    property bool setupReady: false
+-    readonly property bool preparationReady: GoogleCloud.tokenReady && setupReady
++    readonly property string translateScript: FileUtils.trimFileProtocol(`${Directories.scriptPath}/screenTranslate/local_translate.py`)
++    readonly property string stringsFile: `${Directories.screenshotTemp}/translate_strings.json`
+ 
+     function translateStrings(strings: list<string>) {
+-        GoogleCloud.load();
+-        root.setupReady = false;
+-        root.pendingStrings = strings;
+-        root.state = GCloudApi.State.Preparing;
+-        root.setupReady = true;
+-    }
+-
+-    onPreparationReadyChanged: {
+-        if (!preparationReady) return;
++        resetState();
+         root.state = GCloudApi.State.Processing;
+-
+-        const targetLang = Translation.languageCode;
+-        const payload = {
+-            "targetLanguageCode": targetLang,
+-            "contents": root.pendingStrings,
+-            "mimeType": "text/plain"
+-        };
+-
+-        // print("PENDING STRINGS:", root.pendingStrings)
+-
+-        var seq = [];
+-        seq.push([ //
+-            "bash", "-c", //
+-            `curl -sL -X POST \
+--H "Authorization: Bearer ${GoogleCloud.token}" \
+--H "x-goog-user-project: ${GoogleCloud.projectId}" \
+--H "Content-Type: application/json" \
+--d '${StringUtils.shellSingleQuoteEscape(JSON.stringify(payload))}' \
+-"https://translation.googleapis.com/v3/projects/${GoogleCloud.projectId}:translateText"`
++        const json = StringUtils.shellSingleQuoteEscape(JSON.stringify(strings));
++        multiproc.runSequence([
++            ["bash", "-c", `mkdir -p '${Directories.screenshotTemp}' && printf '%s' '${json}' > '${root.stringsFile}' && python3 '${root.translateScript}' '${Translation.languageCode}' '${root.stringsFile}'`],
++            (out) => { root.handleApiOutput(out); }
+         ]);
+-
+-        seq.push(((out) => {
+-            root.handleApiOutput(out);
+-        }));
+-
+-        multiproc.runSequence(seq);
+     }
+ 
+     MultiTurnProcess {
+diff --git a/modules/common/models/gCloud/GCloudVision.qml b/modules/common/models/gCloud/GCloudVision.qml
+index 0f5553c..3945da7 100644
+--- a/modules/common/models/gCloud/GCloudVision.qml
++++ b/modules/common/models/gCloud/GCloudVision.qml
+@@ -7,77 +7,25 @@ import qs.services
+ import qs.modules.common
+ import ".."
+ 
++// Syn's dotfiles patch: reads the screenshot offline with tesseract (scripts/screenTranslate/local_ocr.py)
++// instead of Google Cloud Vision, so no service-account key is needed. outputData is
++// {"paragraphs": [{"text", "boundingBox": {"vertices"}}]}, already in the overlay's shape.
+ GCloudApi {
+     id: root
+ 
+-    readonly property string imageBase64FilePath: `${Directories.screenshotTemp}/vision_base64.txt`
+-    readonly property string payloadFilePath: `${Directories.screenshotTemp}/vision_payload.json`
+-    property string uploadEndpoint: "https://uguu.se/upload"
+-
+-    property bool tokenReady: GoogleCloud.tokenReady
+-    property bool onlineImageReady: false
+-    readonly property bool preparationReady: tokenReady && onlineImageReady
++    readonly property string ocrScript: FileUtils.trimFileProtocol(`${Directories.scriptPath}/screenTranslate/local_ocr.py`)
+ 
+     function annotateImage(imageUri: string) {
+         resetState();
+-        root.state = GCloudApi.State.Preparing;
+-        root.onlineImageReady = false
+-        GoogleCloud.load();
+-
+-        var seq = []; // command sequence
+-
+-        const niceFilePath = StringUtils.shellSingleQuoteEscape(FileUtils.trimFileProtocol(imageUri))
+-        seq = [ //
+-            ["bash", "-c", `mkdir -p '${Directories.screenshotTemp}'; base64 '${niceFilePath}' -w 0 > '${imageBase64FilePath}'`], //
+-            (out) => { //
+-                root.onlineImageReady = true; //
+-            }
+-        ]
+-
+-        // Execute the base64 conversion & load the token
+-        prepMultiproc.runSequence(seq);
+-    }
+-
+-    onPreparationReadyChanged: {
+-        if (!preparationReady) return;
+-        if (GoogleCloud.tokenError || GoogleCloud.keyError) {
+-            root.state = GCloudApi.State.Error;
+-            root.error(Translation.tr("Set your Google Cloud service account key"));
+-            return;
+-        }
+         root.state = GCloudApi.State.Processing;
+-        var seq = []; // command sequence
+-
+-        // Construct the JSON payload using jq to read from the base64 file
+-        seq.push([
+-            "bash", "-c",
+-            `jq -n --rawfile content '${imageBase64FilePath}' \
+-'{"requests": [{"image": {"content": $content}, "features": [{"type": "DOCUMENT_TEXT_DETECTION"}]}]}' \
+-> '${payloadFilePath}'`
++        const imagePath = StringUtils.shellSingleQuoteEscape(FileUtils.trimFileProtocol(imageUri));
++        multiproc.runSequence([
++            ["bash", "-c", `python3 '${root.ocrScript}' '${imagePath}'`],
++            (out) => { root.handleApiOutput(out); }
+         ]);
+-
+-        seq.push([
+-            "bash", "-c",
+-            `curl -s -X POST \
+--H "Authorization: Bearer ${GoogleCloud.token}" \
+--H "x-goog-user-project: ${GoogleCloud.projectId}" \
+--H "Content-Type: application/json" \
+-https://vision.googleapis.com/v1/images:annotate \
+--d @'${payloadFilePath}'`
+-        ]);
+-
+-        seq.push((out) => {
+-            root.handleApiOutput(out);
+-        });
+-
+-        lookMultiproc.runSequence(seq);
+-    }
+-
+-    MultiTurnProcess {
+-        id: prepMultiproc
+     }
+ 
+     MultiTurnProcess {
+-        id: lookMultiproc
++        id: multiproc
+     }
+ }
+diff --git a/modules/ii/screenTranslator/ScreenTextOverlay.qml b/modules/ii/screenTranslator/ScreenTextOverlay.qml
+index 8236fb1..5d9ae8f 100644
+--- a/modules/ii/screenTranslator/ScreenTextOverlay.qml
++++ b/modules/ii/screenTranslator/ScreenTextOverlay.qml
+@@ -39,27 +39,11 @@ Item {
+         error = true;
+     }
+ 
++    // Syn's dotfiles patch: local OCR + translate-shell, so no Google Cloud key to wait for
+     Component.onCompleted: {
+-        if (GoogleCloud.tokenReady && GoogleCloud.tokenError) {
+-            root.showError();
+-        }
+         cloudVision.annotateImage(screenshotPath);
+     }
+ 
+-    function reattemptAsNeeded() {
+-        if (root.visionParagraphs == [] && GoogleCloud.tokenReady && !GoogleCloud.tokenError) {
+-            root.error = false;
+-            cloudVision.annotateImage(root.screenshotPath);
+-        }
+-    }
+-
+-    Connections {
+-        target: GoogleCloud
+-        function onTokenReadyChanged() {
+-            root.reattemptAsNeeded();
+-        }
+-    }
+-
+     Rectangle {
+         id: loadingOverlay
+         anchors.fill: parent
+@@ -82,7 +66,7 @@ Item {
+                 anchors.horizontalCenter: parent.horizontalCenter
+                 text: {
+                     if (cloudVision.state == GCloudApi.State.Preparing)
+-                        return Translation.tr("Uploading image");
++                        return Translation.tr("Reading image");
+                     else if (cloudVision.state == GCloudApi.State.Processing)
+                         return Translation.tr("Reading image");
+                     else if (cloudVision.state == GCloudApi.State.Error)
+@@ -120,7 +104,7 @@ Item {
+                 horizontalAlignment: Text.AlignHCenter
+                 textFormat: Text.MarkdownText
+                 wrapMode: Text.Wrap
+-                text: `**${Translation.tr("Screen Translator")}**\n\n${root.errorMessage}\n\n__[${Translation.tr("See setup instructions on the wiki")}](${root.wikiLink})__`
++                text: `**${Translation.tr("Screen Translator")}**\n\n${root.errorMessage}`
+                 font.pixelSize: Appearance.font.pixelSize.small * root.scaleFactor
+                 color: root.textColor
+                 onLinkActivated: (link) => {
+@@ -139,7 +123,7 @@ Item {
+ 
+     function handleError(msg) {
+         if (msg?.length > 0) root.errorMessage = msg;
+-        else root.errorMessage = Translation.tr("Set your Google Cloud service account key");
++        else root.errorMessage = Translation.tr("Couldn't read or translate the screen");
+         root.showError();
+     }
+ 
+@@ -149,10 +133,12 @@ Item {
+             root.handleError(msg);
+         }
+         onFinished: {
+-            gcr.initializeWithData(outputData);
+-            root.visionParagraphs = gcr.coherentParagraphs;
+-            // print(gcr.coherentParagraphs)
+-            root.translationKeys = gcr.coherentParagraphs.map(p => p.text);
++            root.visionParagraphs = outputData.paragraphs;
++            root.translationKeys = outputData.paragraphs.map(p => p.text);
++            if (root.translationKeys.length === 0) {
++                root.handleError(Translation.tr("No text found on screen"));
++                return;
++            }
+             // print("TRANSLATION KEYS:", JSON.stringify(root.translationKeys));
+             cloudTrans.translateStrings(root.translationKeys);
+         }
+diff --git a/modules/ii/screenTranslator/ScreenTranslatorPanel.qml b/modules/ii/screenTranslator/ScreenTranslatorPanel.qml
+index ac4070e..0c57154 100644
+--- a/modules/ii/screenTranslator/ScreenTranslatorPanel.qml
++++ b/modules/ii/screenTranslator/ScreenTranslatorPanel.qml
+@@ -157,6 +157,7 @@ PanelWindow {
+ 
+             IconToolbarButton {
+                 id: sleepButton
++                visible: false // Syn's dotfiles patch: no Google Cloud key needed
+                 onClicked: {
+                     toggled = !toggled
+                     if (toggled) keyInput.forceActiveFocus()
+diff --git a/scripts/screenTranslate/local_ocr.py b/scripts/screenTranslate/local_ocr.py
+new file mode 100755
+index 0000000..f786fc9
+--- /dev/null
++++ b/scripts/screenTranslate/local_ocr.py
+@@ -0,0 +1,76 @@
++#!/usr/bin/env python3
++"""Screen translator OCR, offline: tesseract instead of Google Cloud Vision (Syn's dotfiles patch).
++
++Usage: local_ocr.py IMAGE
++Prints {"paragraphs": [{"text": ..., "boundingBox": {"vertices": [4 x {"x","y"}]}}]}
++in the screenshot's own pixels, or {"error": {"code": 1, "message": ...}}.
++Reads with every installed tesseract language (pacman -S tesseract-data-<lang> adds more).
++"""
++import json, os, re, shutil, subprocess, sys, tempfile
++
++SCALE = 2          # screen text is small: tesseract reads it far better upscaled
++MIN_CONF = 45      # drop words tesseract is guessing at
++CJK = re.compile(r"[぀-ヿ㐀-鿿가-힯＀-￯]")
++
++
++def fail(msg):
++    print(json.dumps({"error": {"code": 1, "message": msg}}))
++    sys.exit(0)
++
++
++def main():
++    if len(sys.argv) < 2 or not os.path.exists(sys.argv[1]):
++        fail("No screenshot to read")
++    if not shutil.which("tesseract"):
++        fail("Install tesseract (sudo pacman -S tesseract tesseract-data-eng)")
++    langs = [l for l in subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True)
++             .stdout.split("\n")[1:] if l.strip() and l.strip() != "osd"]
++    if not langs:
++        fail("No tesseract languages installed (sudo pacman -S tesseract-data-eng)")
++
++    img, scale, tmp = sys.argv[1], 1, None
++    magick = shutil.which("magick") or shutil.which("convert")
++    if magick:
++        tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
++        if subprocess.run([magick, img, "-resize", f"{SCALE * 100}%", tmp], capture_output=True).returncode == 0:
++            img, scale = tmp, SCALE
++
++    r = subprocess.run(["tesseract", img, "-", "-l", "+".join(langs), "--psm", "3", "tsv"],
++                       capture_output=True, text=True)
++    if tmp:
++        os.unlink(tmp)
++    if r.returncode != 0:
++        fail("tesseract failed: " + r.stderr.strip()[-300:])
++
++    paras = {}   # (block, par) -> {"lines": {line: [words]}, box}
++    for row in r.stdout.splitlines()[1:]:
++        f = row.split("\t")
++        if len(f) < 12 or f[0] != "5":
++            continue
++        text = f[11].strip()
++        if not text or float(f[10]) < MIN_CONF:
++            continue
++        x, y, w, h = (int(v) / scale for v in f[6:10])
++        p = paras.setdefault((f[2], f[3]), {"lines": {}, "box": [x, y, x + w, y + h]})
++        p["lines"].setdefault(int(f[4]), []).append(text)
++        b = p["box"]
++        b[0], b[1], b[2], b[3] = min(b[0], x), min(b[1], y), max(b[2], x + w), max(b[3], y + h)
++
++    def join(words):
++        out = ""
++        for w in words:
++            out += w if (out and CJK.search(out[-1]) and CJK.search(w[0])) or not out else " " + w
++        return out
++
++    result = []
++    for p in paras.values():
++        text = "\n".join(join(p["lines"][k]) for k in sorted(p["lines"])).strip()
++        if len(text) < 2:
++            continue
++        x0, y0, x1, y1 = (round(v) for v in p["box"])
++        result.append({"text": text, "boundingBox": {"vertices": [
++            {"x": x0, "y": y0}, {"x": x1, "y": y0}, {"x": x1, "y": y1}, {"x": x0, "y": y1}]}})
++    print(json.dumps({"paragraphs": result}, ensure_ascii=False))
++
++
++main()
+diff --git a/scripts/screenTranslate/local_translate.py b/scripts/screenTranslate/local_translate.py
+new file mode 100755
+index 0000000..a7dc698
+--- /dev/null
++++ b/scripts/screenTranslate/local_translate.py
+@@ -0,0 +1,36 @@
++#!/usr/bin/env python3
++"""Screen translator translation, no API key: translate-shell instead of Google Cloud Translate
++(Syn's dotfiles patch). trans uses public web translators, so the text does leave the machine.
++
++Usage: local_translate.py TARGET_LANG STRINGS_JSON_FILE
++Prints {"translations": [{"translatedText": ...}]} in the same order; a string that fails
++comes back unchanged (the overlay hides boxes whose text didn't change).
++"""
++import json, shutil, subprocess, sys
++from concurrent.futures import ThreadPoolExecutor
++
++
++def main():
++    target = (sys.argv[1] if len(sys.argv) > 1 else "en").split(".")[0].replace("_", "-")
++    if target.lower() not in ("zh-cn", "zh-tw", "pt-br"):
++        target = target.split("-")[0]
++    strings = json.load(open(sys.argv[2]))
++    if not shutil.which("trans"):
++        print(json.dumps({"error": {"code": 1, "message": "Install translate-shell (sudo pacman -S translate-shell)"}}))
++        return
++
++    def one(s):
++        try:
++            r = subprocess.run(["trans", "-b", "-no-autocorrect", "-no-warn", ":" + target],
++                               input=s.replace("\n", " "), capture_output=True, text=True, timeout=20)
++            out = r.stdout.strip()
++            return out if r.returncode == 0 and out else s
++        except Exception:
++            return s
++
++    with ThreadPoolExecutor(8) as pool:
++        out = list(pool.map(one, strings))
++    print(json.dumps({"translations": [{"translatedText": t} for t in out]}, ensure_ascii=False))
++
++
++main()

@@ -1,51 +1,42 @@
 #!/usr/bin/env bash
-# Syn's Noctalia: a thin personal layer over CachyOS's Hyprland + Noctalia setup.
+# Syn's dotfiles: Syn's desktop, installable on any Arch machine.
+# Today that is end-4's illogical-impulse (ii) as the base, pctrade's end4-pC as the shell,
+# and a thin layer of Syn's settings on top. Personal things (own apps, binds, host files) are
+# not in here: they go in custom/extra/ via a separate private add-on.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Syncrose1/syns-noctalia/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Syncrose1/syns-noctalia/dotfiles/install.sh | bash
 #
 # Options (pass after "bash -s --" when piping):
-#   --yes          accept every default without asking
-#   --dry-run      show what would happen, change nothing
-#   --no-packages  skip installing packages
-#   --uninstall    restore the configs from the most recent backup
-#   --help         show this help
+#   --yes             accept every default without asking
+#   --dry-run         show what would happen, change nothing
+#   --no-packages     install no packages (ii's files only, no dependencies or system upgrade)
+#   --reinstall-base  run ii's installer again even if this machine already has the pinned version
+#   --uninstall       restore the configs from a backup
+#   --help            show this help
 #
-# Everything it replaces is backed up to ~/.local/state/syns-noctalia/backups/<timestamp>/ first.
+# Everything it replaces is backed up to ~/.local/state/syns-dotfiles/backups/<timestamp>/ first.
 
 set -euo pipefail
 
 REPO="Syncrose1/syns-noctalia"
-BRANCH="${SYNS_NOCTALIA_BRANCH:-main}"
-STATE="$HOME/.local/state/syns-noctalia"
-SKEL=/etc/skel
-PACKAGES=(cachyos-hypr-noctalia grimblast-git inter-font jq bc tesseract tesseract-data-eng imagemagick nwg-displays
-          hypridle git quickshell qt6-5compat qt6-multimedia qt6-multimedia-ffmpeg
-          gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav mpvpaper socat)
-QYLOCK_REPO="https://github.com/Darkkal44/qylock.git"
-QYLOCK_COMMIT="c2933f27b655a999911e6699e1b2c67e59cbd428"   # tested with the patch in files/qylock
-QYLOCK_DEFAULT_THEMES="clockwork pixel-sakura enfield pixel-rainyroom"
+BRANCH="${SYNS_DOTFILES_BRANCH:-dotfiles}"
+STATE="$HOME/.local/state/syns-dotfiles"
+II_REPO="${SYNS_II_REPO:-https://github.com/end-4/dots-hyprland.git}"   # override: tests
+E4_REPO="${SYNS_E4_REPO:-https://github.com/pctrade/end4-pC.git}"
+E4_DIR="$HOME/.config/quickshell/end4-pC"
+EXTRA_PACKAGES=(git jq tesseract tesseract-data-eng translate-shell imagemagick nwg-displays)
+OUR_BINS=(syns-host-init)
+# Scripts the Noctalia-era Syn's Noctalia put in ~/.local/bin (backed up, then removed)
+OLD_BINS=(bar-scroll desktop-widgets-everywhere lock-screen lock-theme noctalia-keeper ocr-region sync-cachyos-config)
 
-YES=false DRY=false NOPKG=false UNINSTALL=false
-usage() {
-    cat <<'USAGE'
-Syn's Noctalia installer
-
-  curl -fsSL https://raw.githubusercontent.com/Syncrose1/syns-noctalia/main/install.sh | bash
-  curl -fsSL .../install.sh | bash -s -- [options]
-
-Options:
-  --yes          accept every default without asking
-  --dry-run      show what would happen, change nothing
-  --no-packages  skip installing packages
-  --uninstall    restore the configs from the most recent backup
-  --help         show this help
-USAGE
-}
+YES=false DRY=false NOPKG=false UNINSTALL=false REINSTALL=false
+usage() { sed -n '2,17p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || echo "Syn's dotfiles installer (see the README)"; }
 for arg in "$@"; do
     case "$arg" in
         --yes|-y) YES=true ;;
         --dry-run) DRY=true ;;
         --no-packages) NOPKG=true ;;
+        --reinstall-base) REINSTALL=true ;;
         --uninstall) UNINSTALL=true ;;
         --help|-h) usage; exit 0 ;;
         *) echo "Unknown option: $arg (try --help)"; exit 1 ;;
@@ -62,30 +53,32 @@ die()  { printf '%sError:%s %s\n' "$R" "$N" "$1" >&2; exit 1; }
 
 # Prompts read from the terminal, so they work under "curl ... | bash"
 TTY=/dev/tty
+HAVE_TTY=false; { : <"$TTY"; } 2>/dev/null && HAVE_TTY=true   # exists AND opens (not under cron/ssh -T)
 ask() { # ask "Question" [default Y|N]
     local q=$1 def=${2:-Y} reply
     if $YES; then [ "$def" = Y ]; return; fi
-    if [ ! -r "$TTY" ]; then [ "$def" = Y ]; return; fi
+    if ! $HAVE_TTY; then [ "$def" = Y ]; return; fi
     local hint="[Y/n]"; [ "$def" = N ] && hint="[y/N]"
     printf '    %s?%s %s %s ' "$Y" "$N" "$q" "$hint" >"$TTY"
     read -r reply <"$TTY" || reply=""
     reply=${reply:-$def}
     [[ "$reply" =~ ^[Yy] ]]
 }
-
+read_tty() { local r; read -r r <"$TTY" || r=""; printf '%s' "$r"; }
 run() { # run a command, or print it in dry-run mode
     if $DRY; then printf '    %s[dry-run]%s %s\n' "$D" "$N" "$*"; else "$@"; fi
 }
+has() { command -v "$1" >/dev/null 2>&1; }
+installed_pkg() { pacman -Qq "$1" >/dev/null 2>&1; }
 
 # ---------- preflight ----------
 [ "$(id -u)" -eq 0 ] && die "Run this as your normal user, not root (it uses sudo when needed)."
-command -v pacman >/dev/null || die "This needs an Arch-based system with pacman (CachyOS recommended)."
-command -v curl >/dev/null || die "curl is required."
+has pacman || die "This needs an Arch-based system with pacman (CachyOS recommended)."
+has curl || die "curl is required."
+has git || { $NOPKG && die "git is required."; info "Installing git first..."; run sudo pacman -S --needed --noconfirm git; }
 
-# sudo: interactive normally; with SUDO_ASKPASS set (e.g. remote/unattended runs) use it
-SUDO=(sudo); AURFLAGS=()
-if [ -n "${SUDO_ASKPASS:-}" ]; then SUDO=(sudo -A); AURFLAGS=(--sudoflags=-A); fi
-$YES && AURFLAGS+=(--noconfirm)
+SUDO=(sudo)
+[ -n "${SUDO_ASKPASS:-}" ] && SUDO=(sudo -A)   # remote/unattended runs
 
 # A Hyprland session running for this user? (also found when connected over SSH)
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -96,198 +89,72 @@ if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -z "${SYNS_NO_HYPR:-}" ]; then
     done
 fi
 IN_HYPR=false
-command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && hyprctl version >/dev/null 2>&1 && IN_HYPR=true
+has hyprctl && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && hyprctl version >/dev/null 2>&1 && IN_HYPR=true
 if $IN_HYPR && [ -z "${WAYLAND_DISPLAY:-}" ]; then
-    hpid=$(pgrep -u "$(id -u)" -x Hyprland | head -1)
+    hpid=$(pgrep -u "$(id -u)" -x Hyprland | head -1 || true)
     [ -n "$hpid" ] && export WAYLAND_DISPLAY=$(tr '\0' '\n' <"/proc/$hpid/environ" 2>/dev/null | sed -n 's/^WAYLAND_DISPLAY=//p')
     [ -n "${WAYLAND_DISPLAY:-}" ] || export WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -1)
 fi
 
-# ---------- menu (when already installed) ----------
-# First install, --yes, --dry-run, --uninstall or no terminal: skip straight to the work.
 INSTALLED=false
-{ [ -f "$STATE/installed" ] || [ -f "$HOME/.config/hypr/user/shared.lua" ]; } && INSTALLED=true
+[ -f "$STATE/installed" ] && INSTALLED=true
 
-read_tty() { local r; read -r r <"$TTY" || r=""; printf '%s' "$r"; }
-
-qylock_src_ready() { # make sure the pinned qylock checkout exists (engine only, themes on demand)
-    local src="$STATE/qylock-src"
-    if [ ! -d "$src/.git" ]; then
-        info "Fetching the qylock theme catalogue..."
-        git clone -q --filter=blob:none --sparse --no-checkout "$QYLOCK_REPO" "$src" || return 1
-        git -C "$src" sparse-checkout set quickshell-lockscreen >/dev/null
-    fi
-    git -C "$src" cat-file -e "$QYLOCK_COMMIT^{commit}" 2>/dev/null \
-        || git -C "$src" fetch -q --filter=blob:none origin "$QYLOCK_COMMIT" || return 1
-    git -C "$src" checkout -q "$QYLOCK_COMMIT" 2>/dev/null
-}
-
-menu_lock() {
-    local themes_dir="$HOME/.local/share/qylock/themes" conf="$HOME/.config/qylock/theme" src="$STATE/qylock-src"
-    if [ ! -x "$HOME/.local/share/quickshell-lockscreen/lock.sh" ]; then
-        warn "The qylock lock screen isn't installed. Choose 'Update / reinstall' to add it."
-        return
-    fi
-    command -v git >/dev/null || { warn "git is needed to download themes."; }
-    while :; do
-        local current installed families i=0 choice
-        current=$(cat "$conf" 2>/dev/null || true)
-        installed=$(find "$themes_dir" -name Main.qml -printf '%h\n' 2>/dev/null | sed "s|^$themes_dir/||" | sort || true)
-        families=""
-        if qylock_src_ready 2>/dev/null; then
-            families=$(git -C "$src" ls-tree -d --name-only "$QYLOCK_COMMIT:themes" 2>/dev/null || true)
-        else
-            warn "Couldn't reach GitHub; showing installed themes only."
-        fi
-        step "Lock screen themes"
-        local -a opts=()
-        for t in $installed; do
-            i=$((i + 1)); opts[$i]="$t"
-            if [ "$t" = "$current" ]; then info "$(printf '%2d) %s  %s(current)%s' $i "$t" "$G" "$N")"; else info "$(printf '%2d) %s' $i "$t")"; fi
-        done
-        local first_dl=$((i + 1))
-        for f in $families; do
-            printf '%s\n' "$installed" | grep -c "^$f\(/\|$\)" >/dev/null && continue
-            i=$((i + 1)); opts[$i]="+$f"
-            info "$(printf '%2d) %s  %s(download)%s' $i "$f" "$D" "$N")"
-        done
-        info "Gallery with previews: https://github.com/Darkkal44/qylock#gallery"
-        printf '    %s?%s Pick a number to use it, p<number> to preview, or Enter to go back: ' "$Y" "$N" >"$TTY"
-        choice=$(read_tty)
-        [ -z "$choice" ] && return
-        local preview=false
-        case "$choice" in p*|P*) preview=true; choice=${choice#[pP]} ;; esac
-        [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le $i ] || { warn "Not an option"; continue; }
-        local pick=${opts[$choice]}
-        if [ "${pick:0:1}" = "+" ]; then
-            local fam=${pick:1}
-            info "Downloading $fam..."
-            git -C "$src" sparse-checkout add "themes/$fam" >/dev/null && git -C "$src" checkout -q "$QYLOCK_COMMIT" \
-                || { warn "Download failed"; continue; }
-            rm -rf "${themes_dir:?}/$fam"; cp -r "$src/themes/$fam" "$themes_dir/$fam"
-            for c in "$themes_dir/$fam"/*/theme.conf "$themes_dir/$fam/theme.conf"; do
-                [ -f "$c" ] && [ "$fam" = clockwork ] && sed -i 's/^themeMode=.*/themeMode=dark/; s/^enableWindup=.*/enableWindup=true/' "$c"
-            done
-            # resolve a family folder to a variant
-            if [ -f "$themes_dir/$fam/Main.qml" ]; then pick=$fam
-            elif [ -f "$themes_dir/$fam/orbital/Main.qml" ]; then pick="$fam/orbital"
-            else pick=$(find "$themes_dir/$fam" -name Main.qml -printf '%h\n' | sed "s|^$themes_dir/||" | sort | head -1); fi
-            ok "Downloaded $fam"
-            if [ -d "$themes_dir/$pick/font" ] && ! ls "$themes_dir/$pick/font" 2>/dev/null | grep -ciE '\.(ttf|otf)$' >/dev/null; then
-                warn "This theme expects a font qylock can't ship; see the qylock README (fonts) and put it in $themes_dir/$pick/font/"
-            fi
-        fi
-        if $preview; then
-            info "Opening a preview window (nothing gets locked). Close it to come back here."
-            "$HOME/.local/bin/lock-theme" --preview "$pick" >/dev/null 2>&1 || true
-            ask "Use $pick as your lock screen?" Y || continue
-        fi
-        "$HOME/.local/bin/lock-theme" "$pick" >/dev/null && ok "Lock screen theme: $pick (try it with Super+L)"
-    done
-}
-
+# ---------- menu (when already installed) ----------
 menu_keys() {
-    step "Keyboard shortcuts"
+    step "Keyboard shortcuts (end-4's, plus a few of Syn's)"
     cat <<'KEYS' | sed 's/^/    /'
-Apps & windows
-  Super (tap)          Launcher (or Super+Space)     Super+Return       Terminal
-  Super+E              Files (Dolphin)               Super+W            Browser
-  Super+Q              Close window                  Super+F            Fullscreen
-  Super+Alt+Space      Float / tile window           Super+Tab          Window switcher
-Workspaces
-  Super+1..0           Go to workspace               Super+Shift+1..0   Move window there
-  Super+Alt+1..0       Send window, stay here        Super+scroll       Previous / next
-  Super+S              Show scratchpad               Super+Alt+S        Send window to scratchpad
-Capture
-  Super+Shift+S        Screenshot (drag or window)   Print / Super+Print  Region / full screen
-  Super+Shift+T        OCR text to clipboard
-Shell
-  Super+Z              Noctalia settings             Super+X / Super+A  Control centre / notifications
-  Super+V              Clipboard history             Ctrl+Super+T       Wallpaper picker
-  Super+L              Lock                          Ctrl+Alt+Delete    Session menu
-Bar & terminal
-  Scroll empty bar     Left: brightness, right: volume
-  Click a workspace box  Focus that app (middle-click closes it)
-  Ctrl+Alt+Up/Down/0   Kitty opacity (0 resets)
+Super (tap)          Launcher; type < for every keybind      Super+/          Keybind cheat sheet
+Super+Return         Terminal                                Super+W          Browser
+Super+E              Files                                   Super+Q          Close window
+Super+1..0           Workspace                               Super+Shift+1..0 Move window there
+Super+Shift+S        Screenshot a region                     Super+Shift+X    Copy text from a region (OCR)
+Super+Shift+T        Translate what's on screen (offline OCR, no API key)
+Super+V              Clipboard history                       Ctrl+Super+T     Wallpaper
+Super+Escape         end4-pC Settings                        Super+L          Lock
+Ctrl+Alt+Up/Down/0   Kitty opacity (0 resets)
 KEYS
-    step "Syn's commands"
+    step "Your config"
     cat <<'CMDS' | sed 's/^/    /'
-lock-theme                    List lock screen themes (current one marked)
-lock-theme <name>             Switch theme; partial names work (e.g. clockwork)
-lock-theme --preview <name>   Preview a theme in a window, without locking
-lock-screen [theme]           Lock now (what Super+L runs)
-ocr-region [image]            OCR a dragged region, or an image file, to the clipboard
-sync-cachyos-config           See what CachyOS changed in its default config
-sync-cachyos-config --apply   Take those changes (your own layer stays on top)
-bar-scroll up|down            The bar's brightness/volume scroll (used by the bar)
-syns-host-init [--force]      Create this machine's host file from its monitors (and NVIDIA)
-desktop-widgets-everywhere    Copy desktop widgets onto every monitor (runs at login and on hotplug)
-Monitor Settings              Arrange displays (search "monitor" in the launcher)
-This installer                curl -fsSL https://raw.githubusercontent.com/Syncrose1/syns-noctalia/main/install.sh | bash
-Your config                   ~/.config/hypr/user/shared.lua (all machines),
-                              ~/.config/hypr/user/hosts/<hostname>.lua (this machine)
+~/.config/hypr/custom/extra/*.lua      Your own Hyprland additions (never touched by the installer)
+~/.config/hypr/custom/hosts/<host>.lua This machine's monitors and env (syns-host-init writes it)
+end4-pC Settings (Super+Escape)       Bar, panels, colours, keyboard layout, Hyprland look
+syns-host-init [--force]              Recreate this machine's host file from its monitors
 CMDS
 }
-
-menu_sync() {
-    step "CachyOS default config"
-    command -v sync-cachyos-config >/dev/null || [ -x "$HOME/.local/bin/sync-cachyos-config" ] || { warn "sync-cachyos-config isn't installed."; return; }
-    local out; out=$("$HOME/.local/bin/sync-cachyos-config" 2>&1 || true)
-    printf '%s\n' "$out" | sed 's/^/    /'
-    if printf '%s' "$out" | grep -c -- "--apply" >/dev/null; then
-        ask "Take CachyOS's changes? (your own settings stay on top)" Y && "$HOME/.local/bin/sync-cachyos-config" --apply | sed 's/^/    /'
-    fi
-}
-
 menu_monitors() {
-    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v nwg-displays >/dev/null; then
-        info "Opening Monitor Settings..."
-        nwg-displays >/dev/null 2>&1 &
-    else
-        warn "Run this from inside Hyprland, or open 'Monitor Settings' from the launcher."
-    fi
+    if $IN_HYPR && has nwg-displays; then info "Opening Monitor Settings..."; nwg-displays >/dev/null 2>&1 &
+    else warn "Run this from inside Hyprland, or open nwg-displays from the launcher."; fi
 }
-
-# What's new on GitHub since this machine's install (best effort; silent when offline)
 update_label="" update_list=""
-check_updates() {
-    local latest installed json
+check_updates() { # what's new on GitHub since this machine's install (silent when offline)
+    local latest installed json n
     latest=$(curl -fsSL -m 6 -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/$REPO/commits/$BRANCH" 2>/dev/null) || return 0
     installed=$(cat "$STATE/installed-commit" 2>/dev/null || true)
-    if [ "$latest" = "$installed" ]; then
-        update_label="${G}(up to date)${N}"
-    elif [ -n "$installed" ] && command -v jq >/dev/null \
-        && json=$(curl -fsSL -m 6 "https://api.github.com/repos/$REPO/compare/$installed...$latest" 2>/dev/null); then
-        local n; n=$(printf '%s' "$json" | jq '.commits | length')
+    if [ "$latest" = "$installed" ]; then update_label="${G}(up to date)${N}"
+    elif [ -n "$installed" ] && json=$(curl -fsSL -m 6 "https://api.github.com/repos/$REPO/compare/$installed...$latest" 2>/dev/null); then
+        n=$(printf '%s' "$json" | jq '.commits | length')
         if [ "$n" = 0 ]; then update_label="${G}(up to date)${N}"; return 0; fi
         update_label="${Y}($n new change$([ "$n" = 1 ] || echo s))${N}"
         update_list=$(printf '%s' "$json" | jq -r '.commits | reverse | .[:6][] | "- " + (.commit.message | split("\n")[0])')
-    else
-        update_label="${Y}(update available)${N}"
-    fi
+    else update_label="${Y}(update available)${N}"; fi
 }
-
 UPDATE=false
-if $INSTALLED && ! $YES && ! $DRY && ! $UNINSTALL && [ -r "$TTY" ]; then
+if $INSTALLED && ! $YES && ! $DRY && ! $UNINSTALL && $HAVE_TTY; then
     check_updates
     while :; do
-        printf '\n%sSyn'"'"'s Noctalia%s %sis installed. What would you like to do?%s\n' "$B" "$N" "$D" "$N"
-        info "1) Update Syn's Noctalia $update_label"
+        printf '\n%sSyn'"'"'s dotfiles%s %sare installed. What would you like to do?%s\n' "$B" "$N" "$D" "$N"
+        info "1) Update $update_label"
         [ -n "$update_list" ] && printf '%s\n' "$update_list" | sed "s/^/         $D/; s/$/$N/"
-        info "2) Change the lock screen theme (preview, switch, download more)"
-        info "3) Pull CachyOS's latest default config"
-        info "4) Arrange monitors"
-        info "5) Show keyboard shortcuts and Syn's commands"
-        info "6) Restore a backup / uninstall"
+        info "2) Arrange monitors"
+        info "3) Show keyboard shortcuts and where your config lives"
+        info "4) Restore a backup / uninstall"
         info "q) Quit"
         printf '    %s?%s Choice: ' "$Y" "$N" >"$TTY"
         case "$(read_tty)" in
-            1) UPDATE=true; YES=true; break ;;   # update: take the defaults (keeps wallpaper picks; sudo still asks)
-            2) menu_lock ;;
-            3) menu_sync ;;
-            4) menu_monitors ;;
-            5) menu_keys ;;
-            6) UNINSTALL=true; break ;;
+            1) UPDATE=true; break ;;
+            2) menu_monitors ;;
+            3) menu_keys ;;
+            4) UNINSTALL=true; break ;;
             q|Q|"") exit 0 ;;
             *) warn "Not an option" ;;
         esac
@@ -299,418 +166,308 @@ if $UNINSTALL; then
     step "Restoring your previous configs"
     mapfile -t backups < <(ls -1d "$STATE"/backups/*/ 2>/dev/null | sort)
     [ ${#backups[@]} -gt 0 ] || die "No backup found in $STATE/backups."
-    # Default to the oldest backup: your setup from before Syn's Noctalia was first installed
-    latest=${backups[0]%/}
-    if [ ${#backups[@]} -gt 1 ] && ! $YES && [ -r "$TTY" ]; then
+    pick=${backups[0]%/}   # default: the oldest, from before the first install
+    if [ ${#backups[@]} -gt 1 ] && ! $YES && $HAVE_TTY; then
         info "Backups (one per install run):"
         for i in "${!backups[@]}"; do
             label=""; [ "$i" -eq 0 ] && label="  <- before the first install (default)"
             info "  $((i + 1))) $(basename "${backups[$i]}")$label"
         done
         printf '    %s?%s Restore which? [1] ' "$Y" "$N" >"$TTY"
-        read -r pick <"$TTY" || pick=""
-        if [[ "$pick" =~ ^[0-9]+$ ]] && [ "$pick" -ge 1 ] && [ "$pick" -le ${#backups[@]} ]; then
-            latest=${backups[$((pick - 1))]%/}
-        fi
+        n=$(read_tty)
+        [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#backups[@]} ] && pick=${backups[$((n - 1))]%/}
     fi
-    info "Backup: ${latest/#$HOME/~}"
+    info "Backup: ${pick/#$HOME/~}"
     ask "Restore this backup over your current configs?" Y || exit 0
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
         run rm -rf "${HOME:?}/$rel"
-        if [ -e "$latest/files/$rel" ]; then
+        if [ -e "$pick/files/$rel" ]; then
             run mkdir -p "$(dirname "$HOME/$rel")"
-            run cp -a "$latest/files/$rel" "$HOME/$rel"
+            run cp -a "$pick/files/$rel" "$HOME/$rel"
         fi
         ok "$rel"
-    done <"$latest/manifest"
-    info "Packages and the pacman hook were left in place."
-    command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && run hyprctl reload >/dev/null
-    printf '\n%sRestored.%s\n' "$G" "$N"
+    done <"$pick/manifest"
+    info "Packages were left installed (ii's uninstaller: ~/.local/state/syns-dotfiles/dots-hyprland/setup uninstall)."
+    $IN_HYPR && run hyprctl reload >/dev/null
+    printf '\n%sRestored.%s Log out and back in to start the restored desktop.\n' "$G" "$N"
     exit 0
 fi
 
-printf '%sSyn'"'"'s Noctalia%s %s(CachyOS Hyprland + Noctalia, plus Syn'"'"'s layer)%s\n' "$B" "$N" "$D" "$N"
+printf '%sSyn'"'"'s dotfiles%s %s(end-4'"'"'s ii + pctrade'"'"'s end4-pC + Syn'"'"'s layer)%s\n' "$B" "$N" "$D" "$N"
 $DRY && warn "Dry run: nothing will be changed."
 
 # ---------- get the repo files ----------
-SRC=""
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)
-if [ -n "$script_dir" ] && [ -d "$script_dir/files/hypr" ]; then
+if [ -n "$script_dir" ] && [ -d "$script_dir/files/hypr/custom" ]; then
     SRC="$script_dir/files"
 else
-    TMP=$(mktemp -d)
-    trap 'rm -rf "$TMP"' EXIT
-    curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" | tar -xz -C "$TMP" \
-        || die "Could not download $REPO."
+    TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+    curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" | tar -xz -C "$TMP" || die "Could not download $REPO."
     SRC=$(echo "$TMP"/*/files)
 fi
+II_COMMIT=$(cat "$SRC/ii-COMMIT")
+E4_COMMIT=$(cat "$SRC/end4-pC/COMMIT")
 
-# ---------- old desktop shells ----------
-# Other shells/rices clash with Noctalia (bars, notifications, launchers, their own Quickshell)
-RIVAL_RE='^(illogical-impulse-.*|caelestia-(shell|cli|meta)|dms-shell.*|dux-shell|hyprpanel|noctalia-shell|ags-hyprpanel-git)$'
-rivals=$(pacman -Qq | grep -E "$RIVAL_RE" | tr '\n' ' ' || true)
-if [ -n "$rivals" ]; then
-    step "Other desktop shells"
-    info "Installed: $rivals"
-    info "Their configs are kept in the backup; GNOME/KDE and other desktops are left alone."
-    if ! $NOPKG && ask "Uninstall these shells so they can't clash with Noctalia?" Y; then
-        # plain -R: their dependencies (Hyprland, kitty, fonts...) stay installed
-        run "${SUDO[@]}" pacman -R --noconfirm $rivals && ok "Removed" || warn "Couldn't remove some; continuing"
-    else
-        warn "Kept them installed (they won't start, but may still clash)"
+# A pinned checkout: clone once, then fetch only when the pinned commit is missing
+pinned_checkout() { # pinned_checkout <repo-url> <dir> <commit> [--recursive]
+    local url=$1 dir=$2 commit=$3 rec=${4:-}
+    if [ ! -d "$dir/.git" ]; then
+        run git clone -q $rec "$url" "$dir" || return 1
     fi
-fi
-
-# ---------- packages ----------
-step "Packages"
-missing=()
-for p in "${PACKAGES[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || missing+=("$p"); done
-if [ ${#missing[@]} -eq 0 ]; then
-    ok "All installed: ${PACKAGES[*]}"
-elif $NOPKG; then
-    warn "Skipping (--no-packages). Missing: ${missing[*]}"
-else
-    info "Missing: ${missing[*]}"
-    if ! pacman -Si cachyos-hypr-noctalia >/dev/null 2>&1 && [[ " ${missing[*]} " == *" cachyos-hypr-noctalia "* ]]; then
-        die "cachyos-hypr-noctalia isn't in your repos. This setup needs CachyOS (or the CachyOS repos)."
-    fi
-    info "Installed with 'pacman -S --needed' (no full system upgrade)."
-    if ask "Install them now?" Y; then
-        # Packages that would block the install:
-        # - other builds of Quickshell (e.g. end-4's) conflict with the regular quickshell qylock needs
-        # - other CachyOS desktop default-settings packages conflict with cachyos-hypr-noctalia
-        blockers=""
-        for q in $(pacman -Qq | grep -E '^(.*-)?quickshell(-git)?$' | grep -vx quickshell || true); do blockers="$blockers $q"; done
-        if [[ " ${missing[*]} " == *" cachyos-hypr-noctalia "* ]]; then
-            for d in $(pacman -Qq | grep -E '^cachyos-.*-settings$' || true); do
-                pacman -Qi "$d" 2>/dev/null | grep -c '^Provides .*cachyos-desktop-settings' >/dev/null && blockers="$blockers $d"
-            done
-        fi
-        if [ -n "$blockers" ]; then
-            info "Replacing conflicting packages:$blockers"
-            run "${SUDO[@]}" pacman -Rdd --noconfirm $blockers || warn "Couldn't remove:$blockers"
-        fi
-        PACFLAGS=(); $YES && PACFLAGS=(--noconfirm)
-        run "${SUDO[@]}" pacman -S --needed "${PACFLAGS[@]}" "${missing[@]}" || die "Package install failed. If pacman says a package is out of date, run 'sudo pacman -Syu' first, then re-run this."
-        ok "Installed"
-    else
-        warn "Skipped. Some features won't work until these are installed."
-    fi
-fi
-
-# AUR extras (need paru or yay)
-aur_install() { # aur_install <package> <question>
-    pacman -Qq "$1" >/dev/null 2>&1 && { ok "$1 already installed"; return; }
-    if [ -z "${AUR:-}" ]; then warn "No AUR helper (paru/yay), so $1 was skipped."; return; fi
-    if ask "$2" Y; then
-        run "$AUR" -S --needed "${AURFLAGS[@]}" "$1" && ok "$1 installed" || warn "$1 failed to install"
-    fi
+    $DRY && [ ! -d "$dir/.git" ] && return 0
+    git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null || run git -C "$dir" fetch -q origin || return 1
+    run git -C "$dir" checkout -q -f "$commit" || return 1
+    [ -n "$rec" ] && run git -C "$dir" submodule update -q --init --recursive
+    return 0
 }
-if ! $NOPKG; then
-    AUR=$(command -v paru || command -v yay || true)
-    aur_install ai-usagebar-bin "Install ai-usagebar-bin from the AUR for the AI Usage bar plugin (Claude, Grok, Codex... quotas)?"
-fi
-if ! $INSTALLED && command -v ai-usagebar >/dev/null 2>&1 && ask "Turn on AI Usage for the AI tools already logged in on this machine?" Y; then
-    run ai-usagebar detect >/dev/null && ok "AI Usage: enabled every provider with credentials here (change in the plugin's panel)"
-fi
-[ -d "$SKEL/.config/hypr" ] || $DRY || die "$SKEL/.config/hypr is missing; cachyos-hypr-noctalia must be installed."
+
+# ---------- end-4's repo (needed for the backup list) ----------
+step "end-4's illogical-impulse (pinned at ${II_COMMIT:0:8})"
+II_DIR="$STATE/dots-hyprland"
+run mkdir -p "$STATE"
+pinned_checkout "$II_REPO" "$II_DIR" "$II_COMMIT" --recursive || die "Could not fetch end-4's dots-hyprland."
+ok "Fetched"
 
 # ---------- backup ----------
 TS=$(date +%Y%m%d-%H%M%S)
 BACKUP="$STATE/backups/$TS"
-MANAGED=(
-    .config/hypr
-    .config/kitty
-    .config/uwsm
-    .config/noctalia/config.toml
-    .local/state/noctalia/settings.toml
-    .config/qt6ct/qt6ct.conf
-    .local/bin/bar-scroll
-    .local/bin/sync-cachyos-config
-    .local/bin/ocr-region
-    .local/share/applications/nwg-displays.desktop
-    .local/bin/lock-screen
-    .local/bin/lock-theme
-    .local/bin/syns-host-init
-    .local/bin/noctalia-keeper
-    .local/bin/desktop-widgets-everywhere
-    .local/share/quickshell-lockscreen
-    .local/share/qylock
-    .config/qylock
-)
+MANAGED=(.config/illogical-impulse .config/quickshell .local/state/quickshell/user)
+if [ -d "$II_DIR/dots/.config" ]; then
+    for d in $(ls -A "$II_DIR/dots/.config"); do MANAGED+=(".config/$d"); done
+else
+    MANAGED+=(.config/hypr .config/fish .config/fontconfig .config/kitty .config/foot .config/fuzzel .config/matugen)
+fi
+for b in "${OUR_BINS[@]}" "${OLD_BINS[@]}"; do MANAGED+=(".local/bin/$b"); done
+MANAGED+=(.local/state/noctalia .config/noctalia .config/qylock .local/share/qylock .local/share/quickshell-lockscreen)
+mapfile -t MANAGED < <(printf '%s\n' "${MANAGED[@]}" | awk '!seen[$0]++')   # once each: a second cp -a would nest
 step "Backing up your current configs"
 run mkdir -p "$BACKUP/files"
 $DRY || printf '%s\n' "${MANAGED[@]}" >"$BACKUP/manifest"
+saved=0
 for rel in "${MANAGED[@]}"; do
-    if [ -e "$HOME/$rel" ]; then
-        run mkdir -p "$(dirname "$BACKUP/files/$rel")"
-        run cp -a "$HOME/$rel" "$BACKUP/files/$rel"
-    fi
+    [ -e "$HOME/$rel" ] || continue
+    saved=$((saved + 1))
+    if $DRY; then printf '    %s[dry-run]%s back up ~/%s\n' "$D" "$N" "$rel"; continue; fi
+    mkdir -p "$(dirname "$BACKUP/files/$rel")"
+    cp -a "$HOME/$rel" "$BACKUP/files/$rel"
 done
-ok "Saved to ${BACKUP/#$HOME/~} (undo with --uninstall)"
+ok "Saved $saved item(s) to ${BACKUP/#$HOME/~} (undo with --uninstall)"
+# Keep the first backup (from before Syn's dotfiles) and the three most recent; drop the rest
+if ! $DRY; then
+    mapfile -t all < <(ls -1d "$STATE"/backups/*/ 2>/dev/null | sort)
+    if [ ${#all[@]} -gt 4 ]; then
+        for ((i = 1; i < ${#all[@]} - 3; i++)); do rm -rf "${all[$i]:?}"; done
+        info "Pruned $(( ${#all[@]} - 4 )) older backup(s) (kept the original and the 3 newest)"
+    fi
+fi
 
-# Clear out other dotfiles' Hyprland config (it's all in the backup). Keeps Syn's layer,
-# CachyOS's base, Noctalia's generated colours and Monitor Settings' layout.
-HKEEP='^(config|user|hyprland\.lua|xdph\.conf|hypridle\.conf|noctalia\.lua|monitors\.(lua|conf)|workspaces\.(lua|conf))$'
-old_items=$(ls -A "$HOME/.config/hypr" 2>/dev/null | grep -Ev "$HKEEP" || true)
-if [ -n "$old_items" ]; then
-    step "Clearing out the previous Hyprland config"
-    # Personal tweaks worth flagging: files in personal folders (e.g. end-4's custom/) and loose
-    # top-level files, skipping framework internals, backups and files with no real settings
-    personal=""
-    for f in $(cd "$HOME/.config/hypr" 2>/dev/null && find $old_items -type f \( -path 'custom/*' -o -path 'user/*' -o ! -path '*/*' \) 2>/dev/null); do
-        case "$f" in *.bak*|*.new|*.old|*bak-*|_archive*) continue ;; esac
-        grep -vE '^[[:space:]]*(--|#|$)' "$HOME/.config/hypr/$f" 2>/dev/null | grep -c . >/dev/null && personal="$personal$f
-"
+# ---------- the desktop this replaces ----------
+# Noctalia (and the Noctalia-era Syn's Noctalia), plus other Quickshell/AGS shells that clash.
+# ii's own packages (illogical-impulse-*) are the base now, so they're never treated as rivals.
+RIVAL_RE='^(noctalia-shell|cachyos-hypr-noctalia|caelestia-(shell|cli|meta)|dms-shell.*|dux-shell|hyprpanel|ags-hyprpanel-git)$'
+rivals=$(pacman -Qq | grep -E "$RIVAL_RE" | tr '\n' ' ' || true)
+if [ -n "$rivals" ] || pgrep -x noctalia >/dev/null 2>&1; then
+    step "The desktop shell this replaces"
+    if [ -f "$XDG_RUNTIME_DIR/noctalia-keeper.pid" ] || pgrep -f noctalia-keeper >/dev/null 2>&1; then
+        run pkill -f noctalia-keeper || true; ok "Stopped noctalia-keeper (it would restart Noctalia)"
+    fi
+    if [ -n "$rivals" ]; then
+        info "Installed: $rivals"
+        if ! $NOPKG && ask "Uninstall these so they can't clash with end4-pC? (their configs are in the backup)" Y; then
+            # plain -R: their dependencies (Hyprland, kitty, fonts...) stay installed
+            run "${SUDO[@]}" pacman -R --noconfirm $rivals && ok "Removed" || warn "Couldn't remove some; continuing"
+        else
+            warn "Kept them installed; they're stopped below and won't start at login"
+        fi
+    fi
+    [ -f /etc/pacman.d/hooks/cachyos-hypr-noctalia-sync.hook ] \
+        && run "${SUDO[@]}" rm -f /etc/pacman.d/hooks/cachyos-hypr-noctalia-sync.hook && ok "Removed the old CachyOS-sync pacman hook"
+fi
+
+# ---------- ii: the base ----------
+step "Installing end-4's ii (the base)"
+II_DONE=$(cat "$STATE/ii-commit" 2>/dev/null || true)
+if [ "$II_DONE" = "$II_COMMIT" ] && [ -d "$HOME/.config/hypr/hyprland" ] && ! $REINSTALL; then
+    ok "Already installed at ${II_COMMIT:0:8} (use --reinstall-base to run ii's installer again)"
+else
+    # ii builds its own Quickshell (illogical-impulse-quickshell-git), which conflicts with the stock
+    # package; its installer answers pacman's "remove quickshell?" with No and fails, so do it first.
+    if ! $NOPKG && installed_pkg quickshell && ! installed_pkg illogical-impulse-quickshell-git; then
+        info "ii replaces the stock 'quickshell' package with its own build (nothing else needs the stock one)."
+        ask "Remove the stock quickshell package now?" Y && run "${SUDO[@]}" pacman -Rdd --noconfirm quickshell
+    fi
+    # ii's installer syncs the whole ~/.config/quickshell (deleting other configs in it) and replaces
+    # fish's saved variables with an old copy. Keep both aside and put them back afterwards.
+    KEEP="$STATE/keep-$TS"
+    run mkdir -p "$KEEP/quickshell"
+    for q in $(ls -A "$HOME/.config/quickshell" 2>/dev/null); do
+        [ "$q" = ii ] || run mv "$HOME/.config/quickshell/$q" "$KEEP/quickshell/"
     done
-    for item in $old_items; do run rm -rf "${HOME:?}/.config/hypr/$item"; done
-    ok "Moved aside: $(printf '%s ' $old_items)(all kept in the backup)"
-    if [ -n "$personal" ]; then
-        warn "Personal tweaks there aren't carried over automatically. Port what you need into"
-        info "~/.config/hypr/user/shared.lua (all machines) or user/hosts/<hostname>.lua. They were:"
-        printf '%s' "$personal" | sed 's/^/        /'
-    fi
+    [ -f "$HOME/.config/fish/fish_variables" ] && run cp -a "$HOME/.config/fish/fish_variables" "$KEEP/"
+    $NOPKG || info "ii runs a full system upgrade first, so its Quickshell is built against your current Qt."
+    info "ii's installer now asks its own questions (the defaults are fine)."
+    # --no-packages: only ii's file step, which (unlike the full install) needs no sudo
+    if $NOPKG; then ii_args=(install-files); else ii_args=(install); fi
+    $YES && ii_args+=(--force)
+    ii_ok=true
+    if $DRY; then info "[dry-run] (cd $II_DIR && ./setup ${ii_args[*]})"
+    elif $HAVE_TTY; then (cd "$II_DIR" && ./setup "${ii_args[@]}" <"$TTY") || ii_ok=false
+    else (cd "$II_DIR" && ./setup "${ii_args[@]}" --force </dev/null) || ii_ok=false; fi
+    # Put the kept things back whatever happened
+    for q in $(ls -A "$KEEP/quickshell" 2>/dev/null); do
+        run rm -rf "${HOME:?}/.config/quickshell/$q"; run mv "$KEEP/quickshell/$q" "$HOME/.config/quickshell/"
+    done
+    [ -f "$KEEP/fish_variables" ] && run cp -a "$KEEP/fish_variables" "$HOME/.config/fish/fish_variables"
+    $DRY || rmdir "$KEEP/quickshell" "$KEEP" 2>/dev/null || true
+    $ii_ok || die "ii's installer didn't finish. Fix what it reported, then run this again (your backup: ${BACKUP/#$HOME/~})."
+    $DRY || echo "$II_COMMIT" >"$STATE/ii-commit"
+    ok "ii installed"
+fi
+# ii writes hypridle.conf.new beside an existing one; take ii's (it locks through the shell)
+if [ -f "$HOME/.config/hypr/hypridle.conf.new" ]; then
+    run mv -f "$HOME/.config/hypr/hypridle.conf.new" "$HOME/.config/hypr/hypridle.conf" && ok "Using ii's hypridle config"
 fi
 
-# ---------- CachyOS base ----------
-step "CachyOS stock config (the base layer)"
-run mkdir -p "$HOME/.config/hypr/config" "$HOME/.config/kitty" "$HOME/.config/uwsm" "$HOME/.config/noctalia"
-run cp "$SKEL"/.config/hypr/config/*.lua "$HOME/.config/hypr/config/"
-run cp "$SKEL/.config/hypr/xdph.conf" "$HOME/.config/hypr/xdph.conf"
-if $DRY; then info "[dry-run] write ~/.config/kitty/cachyos.conf from the stock kitty.conf"
-else sed '/# BEGIN_KITTY_THEME/,/# END_KITTY_THEME/d' "$SKEL/.config/kitty/kitty.conf" >"$HOME/.config/kitty/cachyos.conf"; fi
-run cp "$SKEL/.config/uwsm/env" "$HOME/.config/uwsm/env.cachyos"
-run cp "$SKEL/.config/noctalia/config.toml" "$HOME/.config/noctalia/config.toml"
-ok "Hyprland, kitty, uwsm and Noctalia base copied from /etc/skel"
-
-# First-time extras CachyOS ships (GTK/Qt theming, cursor); only added where missing
-extras=(.config/gtk-3.0/settings.ini .config/gtk-3.0/gtk.css .config/gtk-4.0/gtk.css .config/qt6ct/qt6ct.conf
-        .config/xsettingsd/xsettingsd.conf .config/swash/settings.ini .icons/default/index.theme)
-added=0
-for rel in "${extras[@]}"; do
-    if [ -e "$SKEL/$rel" ] && [ ! -e "$HOME/$rel" ]; then
-        run mkdir -p "$(dirname "$HOME/$rel")"; run cp "$SKEL/$rel" "$HOME/$rel"; added=$((added + 1))
+# ---------- end4-pC: the shell ----------
+step "pctrade's end4-pC (pinned at ${E4_COMMIT:0:8}, with Syn's patches)"
+if [ -d "$E4_DIR/.git" ] && [ -n "$(git -C "$E4_DIR" status --porcelain 2>/dev/null)" ]; then
+    # Only Syn's patches from a previous run? Then just undo them. Anything else is the user's own
+    # work: keep it in a stash rather than lose it.
+    ours=false
+    others=$(git -C "$E4_DIR" status --porcelain | grep -v -E ' (modules/common/models/gCloud/|modules/ii/screenTranslator/|scripts/screenTranslate/|services/Weather\.qml)' || true)
+    if [ -z "$others" ] && git -C "$E4_DIR" apply -R --check "$SRC"/end4-pC/patches/*.patch 2>/dev/null; then ours=true; fi
+    if $ours; then
+        run git -C "$E4_DIR" checkout -q -f -- . && run git -C "$E4_DIR" clean -fdq -- scripts/screenTranslate
+    else
+        run git -C "$E4_DIR" stash push -q -u -m "syns-dotfiles $TS" && warn "Your own end4-pC changes are saved: git -C ${E4_DIR/#$HOME/~} stash list"
     fi
+fi
+pinned_checkout "$E4_REPO" "$E4_DIR" "$E4_COMMIT" || die "Could not fetch end4-pC."
+for p in "$SRC"/end4-pC/patches/*.patch; do
+    if $DRY; then info "[dry-run] apply $(basename "$p")"
+    else git -C "$E4_DIR" apply "$p" || die "Patch $(basename "$p") doesn't apply to end4-pC ${E4_COMMIT:0:8}."; fi
 done
-if [ -d "$SKEL/.local/share/icons/Bibata-Modern-Ice" ] && [ ! -d "$HOME/.local/share/icons/Bibata-Modern-Ice" ]; then
-    run mkdir -p "$HOME/.local/share/icons"; run cp -a "$SKEL/.local/share/icons/Bibata-Modern-Ice" "$HOME/.local/share/icons/"; added=$((added + 1))
-fi
-[ $added -gt 0 ] && ok "Added $added missing theming file(s)"
-# qt6ct can't expand $USER in its colour path
-if [ -f "$HOME/.config/qt6ct/qt6ct.conf" ]; then
-    run sed -i "s|^color_scheme_path=/home/\$USER/|color_scheme_path=$HOME/|" "$HOME/.config/qt6ct/qt6ct.conf"
+ok "Installed: screen translator without an API key (offline OCR), weather located by IP when no city is set"
+
+# ---------- packages for the layer ----------
+step "Packages"
+missing=()
+for p in "${EXTRA_PACKAGES[@]}"; do installed_pkg "$p" || missing+=("$p"); done
+if [ ${#missing[@]} -eq 0 ]; then ok "All installed: ${EXTRA_PACKAGES[*]}"
+elif $NOPKG; then warn "Skipping (--no-packages). Missing: ${missing[*]}"
+elif ask "Install ${missing[*]}?" Y; then
+    run "${SUDO[@]}" pacman -S --needed --noconfirm "${missing[@]}" && ok "Installed" || warn "Some failed; the translator needs tesseract and translate-shell"
 fi
 
 # ---------- Syn's layer ----------
 step "Syn's layer"
-run mkdir -p "$HOME/.config/hypr/user/hosts" "$HOME/.local/bin" "$HOME/.config/kitty/themes" "$HOME/Pictures/Screenshots"
-run cp "$SRC/hypr/hyprland.lua" "$HOME/.config/hypr/hyprland.lua"
-run cp "$SRC/hypr/user/shared.lua" "$SRC/hypr/user/vars.lua" "$HOME/.config/hypr/user/"
-run cp "$SRC"/hypr/user/hosts/*.lua "$HOME/.config/hypr/user/hosts/"
-# Noctalia generates themes/noctalia.conf and noctalia.lua; make sure the includes resolve before it first runs
-[ -f "$HOME/.config/kitty/themes/noctalia.conf" ] || run touch "$HOME/.config/kitty/themes/noctalia.conf"
-if [ ! -f "$HOME/.config/hypr/noctalia.lua" ]; then
-    if $DRY; then info "[dry-run] create a placeholder ~/.config/hypr/noctalia.lua"
-    else printf -- '-- Placeholder; Noctalia overwrites this with its colours\nreturn { apply_theme = function() end }\n' >"$HOME/.config/hypr/noctalia.lua"; fi
-fi
-run cp "$SRC/kitty/kitty.conf" "$HOME/.config/kitty/kitty.conf"
-run cp "$SRC/uwsm/env" "$HOME/.config/uwsm/env"
-run install -m755 "$SRC/bin/bar-scroll" "$SRC/bin/sync-cachyos-config" "$SRC/bin/ocr-region" \
-    "$SRC/bin/lock-screen" "$SRC/bin/lock-theme" "$SRC/bin/syns-host-init" "$SRC/bin/desktop-widgets-everywhere" "$SRC/bin/noctalia-keeper" "$HOME/.local/bin/"
-run cp "$SRC/hypr/hypridle.conf" "$HOME/.config/hypr/hypridle.conf"
-run mkdir -p "$HOME/.local/share/applications"
-run cp "$SRC/applications/nwg-displays.desktop" "$HOME/.local/share/applications/"  # searchable as "Monitor Settings"
-ok "Keybinds, workspaces, theming, kitty, bar scrolling, OCR, lock wiring, sync script and Noctalia keeper"
+H="$HOME/.config/hypr"
+run mkdir -p "$H/custom/extra" "$H/custom/hosts" "$HOME/.local/bin"
+for f in variables env general rules keybinds execs; do run cp "$SRC/hypr/custom/$f.lua" "$H/custom/$f.lua"; done
+for b in "${OUR_BINS[@]}"; do run install -m755 "$SRC/bin/$b" "$HOME/.local/bin/$b"; done
+ok "Hyprland layer in ~/.config/hypr/custom/ (your own additions go in custom/extra/)"
 
-# ---------- this machine ----------
-HOST=${SYNS_NOCTALIA_HOST:-$(cat /etc/hostname 2>/dev/null || hostname)}
-HOSTFILE="$HOME/.config/hypr/user/hosts/$HOST.lua"
+# Kitty: Syn's block after ii's config (replaced, never duplicated)
+KC="$HOME/.config/kitty/kitty.conf"
+if [ -f "$KC" ]; then
+    if $DRY; then info "[dry-run] add Syn's block to kitty.conf"
+    else sed -i '/^# --- Syn.s overrides/,/^# --- end Syn.s overrides ---/d' "$KC"; printf '\n' >>"$KC"; cat "$SRC/kitty/overrides.conf" >>"$KC"; fi
+    ok "Kitty: translucent, Ctrl+Alt+Up/Down/0 for opacity"
+fi
+run mkdir -p "$HOME/.config/fontconfig"
+run cp "$SRC/fontconfig/fonts.conf" "$HOME/.config/fontconfig/fonts.conf"
+$DRY || fc-cache -f >/dev/null 2>&1 || true
+ok "Fonts: Google Sans Flex as the fallback for apps that don't read GTK/Qt settings"
+
+# Leftovers from the Noctalia-era layout (all in the backup). user/helios.lua belongs to HELIOS: kept.
+HOST=${SYNS_DOTFILES_HOST:-$(cat /etc/hostname 2>/dev/null || hostname)}
+if [ -f "$H/user/hosts/$HOST.lua" ] && [ ! -f "$H/custom/hosts/$HOST.lua" ]; then
+    run cp "$H/user/hosts/$HOST.lua" "$H/custom/hosts/$HOST.lua" && ok "Moved this machine's host file to custom/hosts/"
+fi
+old=""
+for o in config noctalia.lua user/shared.lua user/vars.lua user/hosts; do [ -e "$H/$o" ] && old="$old $o"; done
+for b in "${OLD_BINS[@]}"; do [ -e "$HOME/.local/bin/$b" ] && old="$old ~/.local/bin/$b"; done
+if [ -n "$old" ]; then
+    for o in config noctalia.lua user/shared.lua user/vars.lua user/hosts; do [ -e "$H/$o" ] && run rm -rf "${H:?}/$o"; done
+    for b in "${OLD_BINS[@]}"; do [ -e "$HOME/.local/bin/$b" ] && run rm -f "$HOME/.local/bin/$b"; done
+    ok "Cleared the old Syn's Noctalia files:$old (in the backup)"
+    [ -f "$BACKUP/files/.config/hypr/user/shared.lua" ] && \
+        warn "Personal binds from user/shared.lua aren't carried over: move what you need into custom/extra/*.lua"
+fi
+
+# This machine's monitors
 step "This machine ($HOST)"
-if [ -f "$HOSTFILE" ] || [ -f "$SRC/hypr/user/hosts/$HOST.lua" ]; then
-    ok "Using the saved settings in user/hosts/$HOST.lua"
-elif $IN_HYPR && ! $DRY; then
-    "$HOME/.local/bin/syns-host-init" | sed 's/^/    /'
-    info "Tweak it in ~/.config/hypr/user/hosts/$HOST.lua, then copy it into the repo's files/hypr/user/hosts/"
+if [ -f "$H/custom/hosts/$HOST.lua" ]; then ok "Using custom/hosts/$HOST.lua"
+elif $IN_HYPR && ! $DRY; then "$HOME/.local/bin/syns-host-init" | sed 's/^/    /'
+else info "Created automatically from your monitors (and NVIDIA, if present) at first login"; fi
+
+# ---------- end4-pC settings ----------
+step "end4-pC settings"
+CFG="$HOME/.config/illogical-impulse/config.json"
+# Stop the shell while its config changes: it writes its own copy back and would undo the edit
+if $IN_HYPR && has qs; then
+    for c in end4-pC ii; do run qs kill -c "$c" >/dev/null 2>&1 || true; done
+fi
+apply_look=false
+if [ ! -s "$CFG" ]; then apply_look=true
+elif ! $INSTALLED; then ask "Apply Syn's look to end4-pC (bar, panels, colours)? Yours is in the backup" Y && apply_look=true
+elif ! $UPDATE; then ask "Re-apply Syn's look over your end4-pC settings? (yours are in the backup)" N && apply_look=true
+fi
+KB=$(localectl status 2>/dev/null | awk -F': *' '/X11 Layout/ {print $2}' | cut -d, -f1)
+KB=${KB:-us}
+if $DRY; then info "[dry-run] update $CFG (look: $apply_look, keyboard: $KB)"
 else
-    info "It'll be created automatically from your monitors (and NVIDIA, if present) at first login"
+    mkdir -p "$(dirname "$CFG")"
+    [ -s "$CFG" ] || echo '{}' >"$CFG"
+    base="$CFG"; tmp=$(mktemp)
+    if $apply_look; then jq -s '.[0] * .[1]' "$CFG" "$SRC/end4-pC/look.json" >"$tmp" && cat "$tmp" >"$CFG"; fi
+    # Machine settings: keyboard from the system, weather on and located by IP unless a city is set
+    jq --arg kb "$KB" '.hyprland.input.kbLayout = $kb
+        | .bar.weather.enable = true
+        | if ((.bar.weather.city // "") == "") then .bar.weather.enableGPS = false else . end' "$CFG" >"$tmp" && cat "$tmp" >"$CFG"
+    rm -f "$tmp"
+fi
+$apply_look && ok "Applied Syn's look" || ok "Kept your end4-pC settings"
+ok "Keyboard layout: $KB (from the system; change it in end4-pC Settings)"
+# end4-pC writes Hyprland settings to shellOverrides/main.lua (loaded after custom/); sync the layout now
+SO="$H/hyprland/shellOverrides/main.lua"
+if [ -f "$SO" ] && [ -f "$E4_DIR/scripts/hyprland/hyprconfigurator.py" ]; then
+    run python3 "$E4_DIR/scripts/hyprland/hyprconfigurator.py" --file "$SO" --set input:kb_layout "$KB" >/dev/null
 fi
 
-# ---------- Noctalia settings ----------
-step "Noctalia settings (bar look, font, screenshots, brightness, scroll actions)"
-NSET="$HOME/.local/state/noctalia/settings.toml"
-if [ -f "$NSET" ] && ! ask "Replace your Noctalia settings with Syn's? (yours are in the backup)" Y; then
-    warn "Kept your Noctalia settings"
-else
-    run mkdir -p "$(dirname "$NSET")"
-    if $DRY; then info "[dry-run] write $NSET"
-    else
-        # Keep this machine's wallpaper picks (the repo's snapshot has none)
-        keep=""
-        [ -f "$NSET" ] && keep=$(awk '/^ *\[/{k = ($0 ~ /^ *\[wallpaper\.(default|last|monitors\.)/)} k' "$NSET")
-        sed "s|@HOME@|$HOME|g" "$SRC/noctalia/settings.toml" >"$NSET"
-        [ -n "$keep" ] && printf '\n%s\n' "$keep" >>"$NSET"
-    fi
-    ok "Installed${keep:+ (kept your wallpaper picks)}"
-fi
-
-# ---------- video wallpapers ----------
-step "Video wallpapers (mpvpaper plugin)"
-run mkdir -p "$HOME/Pictures/Wallpapers"
-ok "Videos and GIFs in ~/Pictures/Wallpapers (shared with still wallpapers) appear under the bar's film icon"
-WE_WORKSHOP="$HOME/.local/share/Steam/steamapps/workshop/content/431960"
-if [ -d "$WE_WORKSHOP" ] && command -v jq >/dev/null && ask "Copy your Wallpaper Engine video wallpapers into ~/Pictures/Wallpapers (instant and space-free on Btrfs)?" Y; then
-    linked=0
-    for proj in "$WE_WORKSHOP"/*/project.json; do
-        [ "$(jq -r '.type // "" | ascii_downcase' "$proj" 2>/dev/null)" = video ] || continue
-        file="$(dirname "$proj")/$(jq -r '.file // ""' "$proj")"
-        [ -f "$file" ] || continue
-        name=$(jq -r '.title // "wallpaper"' "$proj" | tr -d '[]【】|/\\:*?"<>' | tr -s ' ' | cut -c1-60 | sed 's/ *$//')
-        link="$HOME/Pictures/Wallpapers/${name:-wallpaper}.${file##*.}"
-        # reflink copy where the filesystem supports it (no extra space), so the video
-        # survives uninstalling Wallpaper Engine
-        [ -e "$link" ] || { run cp --reflink=auto "$file" "$link"; linked=$((linked + 1)); }
-    done
-    ok "Added $linked video wallpaper(s)"
-fi
-
-# ---------- lock screen (qylock) ----------
-step "Lock screen (qylock themes by Darkkal44)"
-QS_DIR="$HOME/.local/share/quickshell-lockscreen"
-QY_THEMES="$HOME/.local/share/qylock/themes"
-if ask "Install the animated qylock lock screen (replaces Noctalia's lock)?" Y; then
-    if ! command -v git >/dev/null || ! command -v quickshell >/dev/null; then
-        $DRY || die "qylock needs git and quickshell (from the package step)."
-    fi
-    QY_SRC="$STATE/qylock-src"
-    if $DRY; then
-        info "[dry-run] fetch qylock $QYLOCK_COMMIT (themes only on demand)"
-        themes="$QYLOCK_DEFAULT_THEMES"
-    else
-        # Sparse, blob-less clone: only the lock engine and the chosen themes are downloaded
-        if [ ! -d "$QY_SRC/.git" ]; then
-            rm -rf "$QY_SRC"
-            git clone -q --filter=blob:none --sparse --no-checkout "$QYLOCK_REPO" "$QY_SRC" || die "Could not download qylock."
-        fi
-        git -C "$QY_SRC" fetch -q --filter=blob:none origin "$QYLOCK_COMMIT" 2>/dev/null || true
-        available=$(git -C "$QY_SRC" ls-tree -d --name-only "$QYLOCK_COMMIT:themes" | tr '\n' ' ')
-        themes="$QYLOCK_DEFAULT_THEMES"
-        if ! $YES && [ -r "$TTY" ]; then
-            info "Available themes: $available"
-            info "Previews: https://github.com/Darkkal44/qylock#gallery"
-            printf '    %s?%s Themes to install [%s]: ' "$Y" "$N" "$QYLOCK_DEFAULT_THEMES" >"$TTY"
-            read -r pick <"$TTY" || pick=""
-            [ -n "$pick" ] && themes="$pick"
-        fi
-        sel="quickshell-lockscreen"
-        for t in $themes; do
-            if printf ' %s ' "$available" | grep -c " $t " >/dev/null; then sel="$sel themes/$t"
-            else warn "Unknown theme '$t', skipped"; fi
-        done
-        info "Downloading: ${sel#quickshell-lockscreen}"
-        git -C "$QY_SRC" sparse-checkout set $sel >/dev/null
-        git -C "$QY_SRC" checkout -q "$QYLOCK_COMMIT" || die "Could not check out qylock."
-    fi
-
-    # Lock engine + Syn's patch (fade-to-desktop unlock, emergency fallback screen)
-    run rm -rf "$QS_DIR"
-    run cp -r "$QY_SRC/quickshell-lockscreen" "$QS_DIR"
-    if $DRY; then info "[dry-run] patch lock_shell.qml"
-    else (cd "$QS_DIR" && patch -s -p1 <"$SRC/qylock/lock_shell.qml.patch") || die "qylock patch failed to apply."; fi
-    run mkdir -p "$QS_DIR/fallback" "$QY_THEMES"
-    run cp "$SRC/qylock/fallback/Main.qml" "$QS_DIR/fallback/Main.qml"
-    run chmod +x "$QS_DIR/lock.sh"
-    for t in $themes; do
-        [ -d "$QY_SRC/themes/$t" ] || continue
-        run rm -rf "${QY_THEMES:?}/$t"; run cp -r "$QY_SRC/themes/$t" "$QY_THEMES/$t"
-    done
-    run ln -sfn "$QY_THEMES" "$QS_DIR/themes_link"
-    $DRY || git -C "$QY_SRC" show "$QYLOCK_COMMIT:LICENSE" >"$HOME/.local/share/qylock/LICENSE" 2>/dev/null || true
-    # Clockwork: dark orbital dial with the windup animation
-    for c in "$QY_THEMES"/clockwork/*/theme.conf; do
-        [ -f "$c" ] && run sed -i 's/^themeMode=.*/themeMode=dark/; s/^enableWindup=.*/enableWindup=true/' "$c"
-    done
-    # Keep the current theme if it's valid, otherwise pick a sensible default
-    cur=$(cat "$HOME/.config/qylock/theme" 2>/dev/null || true)
-    if [ -z "$cur" ] || [ ! -f "$QY_THEMES/$cur/Main.qml" ]; then
-        if [ -f "$QY_THEMES/clockwork/orbital/Main.qml" ]; then cur="clockwork/orbital"
-        else cur=$(find "$QY_THEMES" -name Main.qml -printf '%h\n' 2>/dev/null | sed "s|^$QY_THEMES/||" | sort | head -1); fi
-        run mkdir -p "$HOME/.config/qylock"
-        $DRY || echo "$cur" >"$HOME/.config/qylock/theme"
-    fi
-    ok "qylock installed (theme: ${cur:-clockwork/orbital}). Switch with: lock-theme"
-    ok "Super+L, the session menu and sleep all lock through hypridle -> lock-screen"
-else
-    # Keep Noctalia's own lock screen in charge
-    if [ -f "$NSET" ]; then
-        run sed -i '/^\[lockscreen\]/,/^\[/ { s/^enabled = false/enabled = true/; s/^lock_before_suspend = false/lock_before_suspend = true/ }' "$NSET"
-    fi
-    warn "Kept Noctalia's lock screen (lock-screen falls back to it)"
-fi
-
-# ---------- optional system tweaks ----------
-step "Optional system tweaks (need sudo)"
-if [ ! -f /etc/pacman.d/hooks/cachyos-hypr-noctalia-sync.hook ]; then
-    if ask "Add a pacman hook that reminds you to run sync-cachyos-config when CachyOS's defaults update?" Y; then
-        run "${SUDO[@]}" install -Dm644 "$SRC/pacman/cachyos-hypr-noctalia-sync.hook" /etc/pacman.d/hooks/cachyos-hypr-noctalia-sync.hook
-        ok "Hook added"
-    fi
-else
-    ok "Pacman hook already present"
-fi
-in_i2c=false; id -nG | tr ' ' '\n' | grep -cx i2c >/dev/null && in_i2c=true
-i2c_mod=false; { lsmod 2>/dev/null | grep -c '^i2c_dev' >/dev/null; } && i2c_mod=true
-if ! $in_i2c || ! $i2c_mod; then
-    if ask "Enable external-monitor brightness control (DDC/CI: i2c-dev module + i2c group)?" Y; then
-        run "${SUDO[@]}" sh -c 'echo i2c-dev > /etc/modules-load.d/i2c-dev.conf'
-        run "${SUDO[@]}" modprobe i2c-dev
-        getent group i2c >/dev/null || run "${SUDO[@]}" groupadd --system i2c
-        run "${SUDO[@]}" usermod -aG i2c "$USER"
-        ok "Enabled (log out and back in for the group change)"
-    fi
-else
-    ok "DDC/CI brightness already set up"
-fi
-
-# A login manager to start Hyprland from (fresh installs may not have one)
+# ---------- login ----------
 dm_on=false
 for dm in sddm gdm ly greetd lightdm plasmalogin; do systemctl is-enabled "$dm" >/dev/null 2>&1 && dm_on=true; done
-if ! $dm_on; then
-    if ask "No login manager is enabled. Install and enable SDDM (choose the Hyprland session at login)?" Y; then
+if ! $dm_on && ! $NOPKG; then
+    step "Login manager"
+    if ask "No login manager is enabled. Install and enable SDDM?" Y; then
         run "${SUDO[@]}" pacman -S --needed --noconfirm sddm && run "${SUDO[@]}" systemctl enable sddm && ok "SDDM enabled"
     fi
-else
-    ok "Login manager already enabled"
 fi
 
 # ---------- apply ----------
 step "Applying"
 if $IN_HYPR; then
+    if pgrep -x noctalia >/dev/null 2>&1; then run pkill -x noctalia && ok "Stopped Noctalia"; fi
+    for pat in hyprpanel waybar swaync dunst mako; do
+        pgrep -x "$pat" >/dev/null 2>&1 && { run pkill -x "$pat"; info "Stopped $pat"; }
+    done
     run hyprctl reload >/dev/null && ok "Hyprland reloaded"
     errs=$($DRY || hyprctl configerrors 2>/dev/null | grep -v '^\s*$' || true)
     [ -n "${errs:-}" ] && warn "Hyprland reported: $errs"
-    command -v noctalia >/dev/null && { run noctalia msg config-reload >/dev/null 2>&1 && ok "Noctalia reloaded" || true; }
+    run hyprctl dispatch 'hl.dsp.exec_cmd("qs -c end4-pC")' >/dev/null && ok "end4-pC started"
+    if has hypridle; then
+        pkill -x hypridle >/dev/null 2>&1 || true
+        run hyprctl dispatch 'hl.dsp.exec_cmd("hypridle")' >/dev/null && ok "hypridle restarted (Super+L locks through end4-pC)"
+    fi
     pkill -USR1 -x kitty 2>/dev/null || true
-    # Swap a previously running shell for Noctalia without logging out
-    for pat in 'qs -c ii' 'quickshell -c ii' 'qs -c caelestia' 'caelestia shell' 'qs -c dms' 'dms run' 'hyprpanel' 'waybar' 'swaync' 'dunst' 'mako' 'ags run'; do
-        pgrep -f "^$pat" >/dev/null 2>&1 && { run pkill -f "^$pat"; info "Stopped: $pat"; }
-    done
-    if command -v noctalia >/dev/null && ! pgrep -x noctalia >/dev/null; then
-        run hyprctl dispatch 'hl.dsp.exec_cmd("noctalia")' >/dev/null && ok "Noctalia started"
-    fi
-    # Desktop widgets onto this machine's monitors (copies on every monitor)
-    if ! $DRY && pgrep -x noctalia >/dev/null; then
-        out=$("$HOME/.local/bin/desktop-widgets-everywhere" 2>&1) && ok "$out" || warn "Desktop widgets: $out"
-    fi
-    if command -v hypridle >/dev/null && ! pgrep -x hypridle >/dev/null; then
-        run hyprctl dispatch 'hl.dsp.exec_cmd("hypridle")' >/dev/null && ok "hypridle started"
-    fi
 else
     info "Log in to the Hyprland session to see everything."
 fi
 
 if ! $DRY; then
-    mkdir -p "$STATE"; date -Is >"$STATE/installed"
+    date -Is >"$STATE/installed"
     if [ "$SRC" = "${script_dir:-}/files" ] && git -C "$script_dir" rev-parse HEAD >/dev/null 2>&1; then
         git -C "$script_dir" rev-parse HEAD >"$STATE/installed-commit"
     else
@@ -719,5 +476,5 @@ if ! $DRY; then
     fi
 fi
 
-printf '\n%sDone.%s Tap Super for the launcher, Super+Z for Noctalia settings, Ctrl+Alt+Del for the session menu.\n' "$G$B" "$N"
-printf '%sRun the same one-line command any time for the menu (lock themes, updates, shortcuts, restore)%s\n' "$D" "$N"
+printf '\n%sDone.%s Tap Super for the launcher (type < for every keybind), Super+Escape for Settings.\n' "$G$B" "$N"
+printf '%sAt the login screen choose "Hyprland", not the UWSM session. Run this again any time for the menu.%s\n' "$D" "$N"

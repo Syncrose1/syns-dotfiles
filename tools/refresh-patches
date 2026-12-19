@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Rebuild files/end4-pC/patches/ from the live checkout's changes (~/.config/quickshell/end4-pC),
+# and record the commit they apply to. Run after changing end4-pC on a machine.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+E="$HOME/.config/quickshell/end4-pC"
+git -C "$E" add -N scripts/screenTranslate 2>/dev/null || true
+git -C "$E" diff -- modules/common/models/gCloud modules/ii/screenTranslator scripts/screenTranslate \
+    >"$repo/files/end4-pC/patches/0001-screen-translator-without-google-cloud.patch"
+git -C "$E" diff -- services/Weather.qml >"$repo/files/end4-pC/patches/0002-weather-ip-location-fallback.patch"
+git -C "$E" reset -q scripts/screenTranslate 2>/dev/null || true
+git -C "$E" rev-parse HEAD >"$repo/files/end4-pC/COMMIT"
+other=$(git -C "$E" status --porcelain | grep -v -E 'modules/common/models/gCloud|modules/ii/screenTranslator|scripts/screenTranslate|services/Weather.qml' || true)
+[ -n "$other" ] && { echo "Other changes in the checkout, not in any patch:"; echo "$other"; }
+echo "Patches rebuilt against $(cut -c1-8 "$repo/files/end4-pC/COMMIT")"

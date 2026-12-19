@@ -1,0 +1,27 @@
+diff --git a/services/Weather.qml b/services/Weather.qml
+index 103af28..c203c6e 100644
+--- a/services/Weather.qml
++++ b/services/Weather.qml
+@@ -104,16 +104,20 @@ Singleton {
+         let units = root.useUSCS ? "imperial" : "metric"
+         let url = "https://api.openweathermap.org/data/2.5/weather?"
+ 
++        // Syn's dotfiles patch: with no GPS fix and no city set, locate roughly by IP (ipinfo.io)
++        const useIp = !(root.gpsActive && root.location.valid) && root.city.trim() === ""
+         if (root.gpsActive && root.location.valid) {
+             url += `lat=${root.location.lat}&lon=${root.location.lon}`
+-        } else {
++        } else if (!useIp) {
+             url += `q=${formatCityName(root.city)}`
+         }
+ 
+         url += `&units=${units}`
+         url += `&appid=${apiKey}`
+ 
+-        let command = `curl -s "${url}"`
++        let command = useIp
++            ? `loc=$(curl -s --max-time 5 https://ipinfo.io/loc); curl -s "${url}&lat=\${loc%,*}&lon=\${loc#*,}"`
++            : `curl -s "${url}"`
+ 
+         fetcher.command[2] = command
+         fetcher.running = true

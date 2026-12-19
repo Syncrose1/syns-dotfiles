@@ -1,0 +1,2 @@
+-- Syn's dotfiles: environment, loaded right after ii's hyprland/env.lua.
+-- Machine-specific environment (e.g. NVIDIA) lives in custom/hosts/<hostname>.lua.

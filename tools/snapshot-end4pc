@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Save this machine's end4-pC look (~/.config/illogical-impulse/config.json) into the repo as
+# files/end4-pC/look.json, for the installer to apply on other machines.
+#
+# Uses end4-pC's own preset filter (the one its Presets gallery uses), so personal and machine
+# settings never get in: AI, search, language, weather location, time/battery/audio, pinned apps,
+# fonts, keyboard/input, anything that looks like a key or token. Then drops every string that
+# points into a home folder (wallpaper, save paths) so the receiving machine keeps its own.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+cfg="$HOME/.config/illogical-impulse/config.json"
+presets="$HOME/.config/quickshell/end4-pC/scripts/presets.sh"
+[ -f "$cfg" ] || { echo "No end4-pC config at $cfg" >&2; exit 1; }
+[ -f "$presets" ] || { echo "end4-pC isn't installed ($presets missing)" >&2; exit 1; }
+filter=$(sed -n "/^BLACKLIST_FILTER='/,/'\$/p" "$presets" | sed "1s/^BLACKLIST_FILTER='//; \$s/'\$//")
+[ -n "$filter" ] || { echo "Couldn't read end4-pC's preset filter" >&2; exit 1; }
+jq -S "$filter
+  | del(..|strings|select(test(\"^/home/|^~/\")))
+  | del(.background.thumbnailPath)" "$cfg" >"$repo/files/end4-pC/look.json"
+echo "Saved $(jq 'paths(scalars)' "$repo/files/end4-pC/look.json" | wc -l) settings to files/end4-pC/look.json"
+grep -n -E '/home/|raahat' "$repo/files/end4-pC/look.json" && { echo "Personal paths left in look.json; check before committing" >&2; exit 1; } || true
