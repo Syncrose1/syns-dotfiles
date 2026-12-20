@@ -1,0 +1,14 @@
+diff --git a/modules/ii/bar/ActiveWindow.qml b/modules/ii/bar/ActiveWindow.qml
+index 7b92ead..c22f50b 100644
+--- a/modules/ii/bar/ActiveWindow.qml
++++ b/modules/ii/bar/ActiveWindow.qml
+@@ -73,6 +73,9 @@ Item {
+         spacing: -4
+ 
+         StyledText {
++            // Syn's dotfiles patch: no app-name line above the title. It was faint (subtext colour) and
++            // pushed the title below the bar's centre line; alone, the title centres like the rest.
++            visible: false
+             Layout.fillWidth: true
+             font.pixelSize: Appearance.font.pixelSize.smaller
+             color: root.contentColorOverridden ? Qt.alpha(root.contentColor, 0.7) : Appearance.colors.colSubtext

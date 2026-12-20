@@ -27,6 +27,8 @@ The patches to end4-pC:
    (geoclue never gets a fix on most desktops).
 3. **Bar scrolling by thirds**: scroll over the left third of the bar for brightness, the right
    third for volume (end4-pC only had thin strips in the top corners). Clicks pass through.
+4. **Window title on one line**: the faint app name above it is gone, so the title sits on the
+   bar's centre line with everything else.
 
 ## Options
 
