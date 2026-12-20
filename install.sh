@@ -338,7 +338,7 @@ if [ -d "$E4_DIR/.git" ] && [ -n "$(git -C "$E4_DIR" status --porcelain 2>/dev/n
     # Only Syn's patches from a previous run? Then just undo them. Anything else is the user's own
     # work: keep it in a stash rather than lose it.
     ours=false
-    others=$(git -C "$E4_DIR" status --porcelain | grep -v -E ' (modules/common/models/gCloud/|modules/ii/screenTranslator/|scripts/screenTranslate/|services/Weather\.qml|modules/ii/bar/BarContent\.qml|modules/ii/bar/ActiveWindow\.qml|modules/ii/cheatsheet/|services/CheatsheetBinds\.qml|modules/common/Config\.qml|panelFamilies/IllogicalImpulseFamily\.qml)' || true)
+    others=$(git -C "$E4_DIR" status --porcelain | grep -v -E ' (modules/common/models/gCloud/|modules/ii/screenTranslator/|scripts/screenTranslate/|services/Weather\.qml|modules/ii/bar/BarContent\.qml|modules/ii/bar/ActiveWindow\.qml|modules/ii/cheatsheet/|services/CheatsheetBinds\.qml|modules/common/Config\.qml|panelFamilies/IllogicalImpulseFamily\.qml|services/FirstRunExperience\.qml)' || true)
     if [ -z "$others" ] && git -C "$E4_DIR" apply -R --check "$SRC"/end4-pC/patches/*.patch 2>/dev/null; then ours=true; fi
     if $ours; then
         run git -C "$E4_DIR" checkout -q -f -- . && run git -C "$E4_DIR" clean -fdq -- scripts/screenTranslate modules/ii/cheatsheet services/CheatsheetBinds.qml
@@ -422,6 +422,14 @@ if [ ! -s "$CFG" ]; then apply_look=true
 elif ! $INSTALLED; then ask "Apply Syn's look to end4-pC (bar, panels, colours)? Yours is in the backup" Y && apply_look=true
 elif ! $UPDATE; then ask "Re-apply Syn's look over your end4-pC settings? (yours are in the backup)" N && apply_look=true
 fi
+# Default wallpaper: only on the first install, never again (updates and re-runs keep yours)
+WP="$HOME/Pictures/Wallpapers/4k_sakura_mountains.jpg"
+set_wallpaper=false
+if ! $INSTALLED && [ -f "$SRC/wallpapers/4k_sakura_mountains.jpg" ]; then
+    set_wallpaper=true
+    run mkdir -p "$HOME/Pictures/Wallpapers"
+    [ -f "$WP" ] || run cp "$SRC/wallpapers/4k_sakura_mountains.jpg" "$WP"
+fi
 KB=$(localectl status 2>/dev/null | awk -F': *' '/X11 Layout/ {print $2}' | cut -d, -f1)
 KB=${KB:-us}
 if $DRY; then info "[dry-run] update $CFG (look: $apply_look, keyboard: $KB)"
@@ -431,6 +439,7 @@ else
     base="$CFG"; tmp=$(mktemp)
     if $apply_look; then jq -s '.[0] * .[1]' "$CFG" "$SRC/end4-pC/look.json" >"$tmp" && cat "$tmp" >"$CFG"; fi
     # Machine settings: keyboard from the system, weather on and located by IP unless a city is set
+    if $set_wallpaper; then jq --arg wp "$WP" '.background.wallpaperPath = $wp' "$CFG" >"$tmp" && cat "$tmp" >"$CFG"; fi
     jq --arg kb "$KB" '.hyprland.input.kbLayout = $kb
         | .bar.weather.enable = true
         | if ((.bar.weather.city // "") == "") then .bar.weather.enableGPS = false else . end' "$CFG" >"$tmp" && cat "$tmp" >"$CFG"
@@ -438,6 +447,7 @@ else
 fi
 $apply_look && ok "Applied Syn's look" || ok "Kept your end4-pC settings"
 ok "Keyboard layout: $KB (from the system; change it in end4-pC Settings)"
+$set_wallpaper && ok "Wallpaper: 4k_sakura_mountains (artwork by Afera XV; set once, yours from now on)"
 # end4-pC writes Hyprland settings to shellOverrides/main.lua (loaded after custom/); sync the layout now
 SO="$H/hyprland/shellOverrides/main.lua"
 if [ -f "$SO" ] && [ -f "$E4_DIR/scripts/hyprland/hyprconfigurator.py" ]; then
@@ -467,6 +477,9 @@ if $IN_HYPR; then
     errs=$($DRY || hyprctl configerrors 2>/dev/null | grep -v '^\s*$' || true)
     [ -n "${errs:-}" ] && warn "Hyprland reported: $errs"
     run hyprctl dispatch 'hl.dsp.exec_cmd("qs -c end4-pC")' >/dev/null && ok "end4-pC started"
+    if $set_wallpaper && [ -x "$E4_DIR/scripts/colors/switchwall.sh" ]; then
+        run hyprctl dispatch "hl.dsp.exec_cmd(\"sleep 3; '$E4_DIR/scripts/colors/switchwall.sh' '$WP'\")" >/dev/null && ok "Wallpaper applied (colours follow it)"
+    fi
     if has hypridle; then
         pkill -x hypridle >/dev/null 2>&1 || true
         run hyprctl dispatch 'hl.dsp.exec_cmd("hypridle")' >/dev/null && ok "hypridle restarted (Super+L locks through end4-pC)"

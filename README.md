@@ -32,6 +32,8 @@ The patches to end4-pC:
 5. **Cheatsheet (Super+/)**: ii's keybind cheatsheet, which end4-pC dropped, ported back. It lists
    the live binds by category (a description starting `Category:` puts a bind under that heading),
    so your own binds in `custom/` show up too.
+6. **First run keeps a configured wallpaper**: end4-pC's first start no longer replaces a wallpaper
+   that's already set (the installer sets one).
 
 ## Options
 
@@ -63,7 +65,9 @@ Pass them after `bash -s --` when piping, e.g. `curl ... | bash -s -- --dry-run`
 6. Installs Syn's layer into `~/.config/hypr/custom/`, kitty's block, the font fallback.
 7. Creates `custom/hosts/<hostname>.lua` from your monitors (and NVIDIA, if it drives a display).
 8. Applies Syn's end4-pC look on the first install (asks first), sets the keyboard layout from
-   the system (`localectl`), and turns weather on.
+   the system (`localectl`), and turns weather on. **On the first install only**, sets the default
+   wallpaper (`~/Pictures/Wallpapers/4k_sakura_mountains.jpg`); after that it never touches your
+   background.
 9. Reloads Hyprland and starts end4-pC.
 
 At the login screen choose **Hyprland**, not the UWSM session (ii's requirement).
@@ -99,6 +103,10 @@ copies.
 The Noctalia-era version of this repo is tagged `noctalia-final`.
 
 ## Credits
+
+Wallpaper `4k_sakura_mountains.jpg`: artwork by **Afera XV** (signed on the image), upscaled and
+cropped to 3840×2160. All rights remain with the artist; it will be removed on request.
+
 
 [end-4](https://github.com/end-4/dots-hyprland) for illogical-impulse,
 [pctrade](https://github.com/pctrade/end4-pC) for end4-pC (both GPL-3.0).

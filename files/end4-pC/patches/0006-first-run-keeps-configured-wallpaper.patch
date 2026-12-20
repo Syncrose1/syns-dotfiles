@@ -1,0 +1,16 @@
+diff --git a/services/FirstRunExperience.qml b/services/FirstRunExperience.qml
+index f23cce5..9162ef3 100644
+--- a/services/FirstRunExperience.qml
++++ b/services/FirstRunExperience.qml
+@@ -26,7 +26,10 @@ Singleton {
+     }
+ 
+     function handleFirstRun() {
+-        Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, root.defaultWallpaperPath])
++        // Syn's dotfiles patch: keep a wallpaper that's already configured (an installer may have set one);
++        // only fall back to end4-pC's default when none is set or the file is missing. Read from the file,
++        // not Config, since this can run before Config has loaded.
++        Quickshell.execDetached(["bash", "-c", `w=$(jq -r '.background.wallpaperPath // empty' "$HOME/.config/illogical-impulse/config.json" 2>/dev/null); [ -n "$w" ] && [ -f "$w" ] || w='${root.defaultWallpaperPath}'; exec '${Directories.wallpaperSwitchScriptPath}' "$w"`])
+         Quickshell.execDetached(["bash", "-c", `qs -p '${root.welcomeQmlPath}'`])
+     }
+ 
