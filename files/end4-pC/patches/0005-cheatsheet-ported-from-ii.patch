@@ -256,10 +256,10 @@ index 0000000..79b2380
 +}
 diff --git a/modules/ii/cheatsheet/CheatsheetKeybinds.qml b/modules/ii/cheatsheet/CheatsheetKeybinds.qml
 new file mode 100644
-index 0000000..f52f77e
+index 0000000..561a097
 --- /dev/null
 +++ b/modules/ii/cheatsheet/CheatsheetKeybinds.qml
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,90 @@
 +pragma ComponentBehavior: Bound
 +
 +import qs.services
@@ -270,29 +270,75 @@ index 0000000..f52f77e
 +import QtQuick.Layouts
 +import Quickshell
 +
++// Syn's dotfiles: columns that fill the panel's width (as many as fit at 380px or more), with the
++// categories spread so the columns come out about equally tall. Scrolls vertically if it must.
 +Item {
 +    id: root
 +    property real padding: 4
-+    implicitWidth: QsWindow?.window?.screen.width * 0.7 ?? 0
-+    implicitHeight: QsWindow?.window?.screen.height * 0.7 ?? 0
++    // Responsive: small screens give the cheatsheet more of their area (up to 90% x 85%) so it still
++    // fits without scrolling; large ones keep 70% (e.g. 1920x1080 -> 1728x918, 3440x1440 -> 2408x1008)
++    readonly property real screenW: QsWindow?.window?.screen.width ?? 0
++    readonly property real screenH: QsWindow?.window?.screen.height ?? 0
++    implicitWidth: screenW * Math.min(0.9, Math.max(0.7, 1800 / Math.max(1, screenW)))
++    // Only as tall as the content (no empty band at the bottom), capped at 85% / 70% of the screen
++    readonly property real flickMargin: Appearance.rounding.small + 8
++    implicitHeight: Math.min(screenH * (screenH < 1300 ? 0.85 : 0.7), columnsRow.implicitHeight + flickMargin * 2)
++
++    readonly property real columnGap: 36
++    readonly property real minColumnWidth: 380   // the longest row (description + keys) fits in this
++    readonly property int columnCount: Math.max(1, Math.floor((flickable.width + columnGap) / (minColumnWidth + columnGap)))
++    readonly property real rowHeight: screenH < 900 ? 24 : 30
++    readonly property real columnWidth: (flickable.width - columnGap * (columnCount - 1)) / columnCount
++
++    function bindCount(category) {
++        return CheatsheetBinds.keybinds.filter(b => b.description?.length > 0 && (category.length > 0
++            ? b.description.substring(0, b.description.indexOf(":")) === category
++            : b.description.indexOf(":") === -1)).length;
++    }
++    // Greedy balance: each category goes to the currently shortest column, in their usual order
++    readonly property var columns: {
++        // ii's own categories first, in a reading order; anything else (your own) after, then "Other"
++        const core = ["Shell", "Window", "Workspace", "App", "Utilities", "Media", "Screen", "Session"];
++        const found = CheatsheetBinds.keybindCategories;
++        const cats = [...core.filter(c => found.includes(c)), ...found.filter(c => !core.includes(c)), ""];
++        let cols = [], heights = [];
++        for (let i = 0; i < columnCount; i++) { cols.push([]); heights.push(0); }
++        for (const c of cats) {
++            const n = bindCount(c);
++            if (n === 0) continue;
++            let k = 0;
++            for (let i = 1; i < columnCount; i++) if (heights[i] < heights[k]) k = i;
++            cols[k].push(c);
++            heights[k] += n + 3;   // rows, plus room for the heading
++        }
++        return cols;
++    }
 +
 +    StyledFlickable {
 +        id: flickable
 +        clip: true
 +        anchors.fill: parent
-+        anchors.margins: Appearance.rounding.small
-+        contentHeight: height
-+        contentWidth: flow.implicitWidth
-+        Flow {
-+            id: flow
-+            height: flickable.height
-+            flow: Flow.TopToBottom
-+            spacing: 10
++        anchors.margins: root.flickMargin
++        contentWidth: width
++        contentHeight: columnsRow.implicitHeight
++        Row {
++            id: columnsRow
++            spacing: root.columnGap
 +            Repeater {
-+                model: [...CheatsheetBinds.keybindCategories, ""]
-+                delegate: CheatsheetKeybindsCategory {
++                model: root.columns
++                delegate: Column {
 +                    required property var modelData
-+                    categoryName: modelData
++                    width: root.columnWidth
++                    spacing: 22
++                    Repeater {
++                        model: modelData
++                        delegate: CheatsheetKeybindsCategory {
++                            required property var modelData
++                            width: root.columnWidth
++                            rowHeight: root.rowHeight
++                            categoryName: modelData
++                        }
++                    }
 +                }
 +            }
 +        }
@@ -300,16 +346,16 @@ index 0000000..f52f77e
 +
 +    ScrollEdgeFade {
 +        target: flickable
-+        vertical: false
++        vertical: true
 +        color: Appearance.colors.colLayer0Base
 +    }
 +}
 diff --git a/modules/ii/cheatsheet/CheatsheetKeybindsCategory.qml b/modules/ii/cheatsheet/CheatsheetKeybindsCategory.qml
 new file mode 100644
-index 0000000..0013303
+index 0000000..3b84007
 --- /dev/null
 +++ b/modules/ii/cheatsheet/CheatsheetKeybindsCategory.qml
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,236 @@
 +pragma ComponentBehavior: Bound
 +
 +import qs.services
@@ -329,6 +375,7 @@ index 0000000..0013303
 +    property int maxBindWidth: 0
 +    property real columnSpacing: 40
 +    property real titleSpacing: 7
++    property real rowHeight: 30
 +
 +    // Excellent symbol explaination and source :
 +    // http://xahlee.info/comp/unicode_computing_symbols.html
@@ -410,9 +457,22 @@ index 0000000..0013303
 +    visible: repeater.model.length > 0
 +    spacing: titleSpacing
 +
-+    StyledText {
-+        text: root.isCategorized ? root.categoryName : "Uncategorized"
-+        font.pixelSize: Appearance.font.pixelSize.title
++    // Syn's dotfiles: a small accent label over a hairline, instead of a large title
++    Column {
++        width: root.width
++        spacing: 6
++        StyledText {
++            text: (root.isCategorized ? root.categoryName : "Other").toUpperCase()
++            font.pixelSize: Appearance.font.pixelSize.smaller
++            font.weight: Font.DemiBold
++            font.letterSpacing: 1.2
++            color: Appearance.colors.colPrimary
++        }
++        Rectangle {
++            width: parent.width
++            height: 1
++            color: ColorUtils.transparentize(Appearance.colors.colOnLayer0, 0.88)
++        }
 +    }
 +
 +    function hasDescription(bind) {
@@ -452,7 +512,8 @@ index 0000000..0013303
 +    function transformDescription(bind, categoryName) {
 +        const description = bind.description
 +        const regex = new RegExp("\\s*" + categoryName + "\\s*:\\s*");
-+        const decategorized = description.replace(regex, "");
++        let decategorized = description.replace(regex, "");
++        decategorized = decategorized.charAt(0).toUpperCase() + decategorized.slice(1);
 +        if (!containsFirstRepetitive(bind)) return decategorized;
 +        const denumbered = decategorized.replace("1", "<Number>");
 +        const dedirectioned = denumbered.replace(/ \b(left|right|up|down)\b/i, " <Direction>");
@@ -460,7 +521,8 @@ index 0000000..0013303
 +    }
 +
 +    Column {
-+        spacing: 4
++        width: root.width
++        spacing: 0
 +        Repeater {
 +            id: repeater
 +            model: {
@@ -477,62 +539,59 @@ index 0000000..0013303
 +        }
 +    }
 +
-+    component BindLine: Row {
++    // Syn's dotfiles: description on the left, keys right-aligned at the column's edge, steady row height
++    component BindLine: Item {
 +        id: bindLine
 +        required property var keyData
 +        property string categoryName: ""
++        width: root.width
++        implicitHeight: root.rowHeight
 +
++        StyledText {
++            id: commentText
++            anchors.left: parent.left
++            anchors.right: modRow.left
++            anchors.rightMargin: 12
++            anchors.verticalCenter: parent.verticalCenter
++            elide: Text.ElideRight
++            font.pixelSize: Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.small
++            color: Appearance.colors.colOnLayer0
++            text: root.transformDescription(bindLine.keyData, bindLine.categoryName)
++        }
 +        Row {
-+            spacing: 16
-+            Row {
-+                id: modRow
-+                Component.onCompleted: root.maxBindWidth = Math.max(root.maxBindWidth, implicitWidth)
-+                width: root.maxBindWidth
-+                spacing: 4
-+                Repeater {
-+                    model: {
-+                        const modList = root.modMaskToStringList(bindLine.keyData.modmask).map(mod => root.keySubstitutions[mod] || mod)
-+                        if (modList.length == 0) return []
-+                        if (Config.options.cheatsheet.splitButtons) return modList;
-+                        return [modList.join(" ")]
-+                    }
-+                    delegate: KeyboardKey {
-+                        required property var modelData
-+                        key: root.transformKey(modelData)
-+                        pixelSize: Config.options.cheatsheet.fontSize.key
-+                    }
++            id: modRow
++            anchors.right: parent.right
++            anchors.verticalCenter: parent.verticalCenter
++            spacing: 4
++            Repeater {
++                model: {
++                    const modList = root.modMaskToStringList(bindLine.keyData.modmask).map(mod => root.keySubstitutions[mod] || mod)
++                    if (modList.length == 0) return []
++                    if (Config.options.cheatsheet.splitButtons) return modList;
++                    return [modList.join(" ")]
 +                }
-+                StyledText {
-+                    id: keybindPlus
-+                    anchors.verticalCenter: parent.verticalCenter
-+                    visible: !keyBlacklist.includes(bindLine.keyData.key) && bindLine.keyData.modmask > 0
-+                    text: "+"
-+                }
-+                KeyboardKey {
-+                    id: keybindKey
-+                    anchors.verticalCenter: parent.verticalCenter
-+                    visible: !keyBlacklist.includes(bindLine.keyData.key)
-+                    key: root.transformKey(bindLine.keyData.key)
++                delegate: KeyboardKey {
++                    required property var modelData
++                    key: root.transformKey(modelData)
 +                    pixelSize: Config.options.cheatsheet.fontSize.key
-+                    color: Appearance.colors.colOnLayer0
 +                }
 +            }
-+            Item {
++            StyledText {
 +                anchors.verticalCenter: parent.verticalCenter
-+                implicitWidth: commentText.implicitWidth + root.columnSpacing
-+                implicitHeight: commentText.implicitHeight
-+                StyledText {
-+                    id: commentText
-+                    anchors.verticalCenter: parent.verticalCenter
-+                    anchors.left: parent.left
-+                    font.pixelSize: Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller
-+                    text: root.transformDescription(bindLine.keyData, bindLine.categoryName)
-+                }
++                visible: !keyBlacklist.includes(bindLine.keyData.key) && bindLine.keyData.modmask > 0
++                text: "+"
++                color: Appearance.colors.colSubtext
++            }
++            KeyboardKey {
++                anchors.verticalCenter: parent.verticalCenter
++                visible: !keyBlacklist.includes(bindLine.keyData.key)
++                key: root.transformKey(bindLine.keyData.key)
++                pixelSize: Config.options.cheatsheet.fontSize.key
++                color: Appearance.colors.colOnLayer0
 +            }
 +        }
 +    }
 +}
-\ No newline at end of file
 diff --git a/modules/ii/cheatsheet/CheatsheetPeriodicTable.qml b/modules/ii/cheatsheet/CheatsheetPeriodicTable.qml
 new file mode 100644
 index 0000000..6262ed7
