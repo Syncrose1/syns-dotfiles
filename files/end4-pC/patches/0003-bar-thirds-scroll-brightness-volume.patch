@@ -1,0 +1,32 @@
+diff --git a/modules/ii/bar/BarContent.qml b/modules/ii/bar/BarContent.qml
+index 6f7c1d1..69407f1 100644
+--- a/modules/ii/bar/BarContent.qml
++++ b/modules/ii/bar/BarContent.qml
+@@ -36,6 +36,27 @@ Item {
+ 
+     readonly property bool trayHasItems: SystemTray.items.values.length > 0
+ 
++    // Syn's dotfiles patch: scrolling over the left third of the bar changes brightness, over the
++    // right third volume (the screen-corner strips only cover a sliver at the very top). Clicks pass
++    // through, and widgets with their own scroll action (workspaces...) keep it.
++    WheelHandler {
++        target: null
++        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
++        property real pending: 0
++        onWheel: (event) => {
++            const third = root.width / 3;
++            const leftThird = event.x < third, rightThird = event.x > root.width - third;
++            if (!leftThird && !rightThird) return;
++            pending += event.angleDelta.y;
++            while (Math.abs(pending) >= 120) {
++                const up = pending > 0;
++                pending += up ? -120 : 120;
++                if (leftThird) { if (up) Brightness.increaseBrightness(); else Brightness.decreaseBrightness(); }
++                else { if (up) Audio.incrementVolume(); else Audio.decrementVolume(); }
++            }
++        }
++    }
++
+     function filterLayout(layout) {
+         if (trayHasItems) return layout
+         return layout.filter(name => name !== "sysTray")

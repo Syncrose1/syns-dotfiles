@@ -25,6 +25,8 @@ The patches to end4-pC:
    `sudo pacman -S tesseract-data-<lang>`.
 2. **Weather without GPS**: when no city is set, the location comes from your IP address
    (geoclue never gets a fix on most desktops).
+3. **Bar scrolling by thirds**: scroll over the left third of the bar for brightness, the right
+   third for volume (end4-pC only had thin strips in the top corners). Clicks pass through.
 
 ## Options
 

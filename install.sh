@@ -337,7 +337,7 @@ if [ -d "$E4_DIR/.git" ] && [ -n "$(git -C "$E4_DIR" status --porcelain 2>/dev/n
     # Only Syn's patches from a previous run? Then just undo them. Anything else is the user's own
     # work: keep it in a stash rather than lose it.
     ours=false
-    others=$(git -C "$E4_DIR" status --porcelain | grep -v -E ' (modules/common/models/gCloud/|modules/ii/screenTranslator/|scripts/screenTranslate/|services/Weather\.qml)' || true)
+    others=$(git -C "$E4_DIR" status --porcelain | grep -v -E ' (modules/common/models/gCloud/|modules/ii/screenTranslator/|scripts/screenTranslate/|services/Weather\.qml|modules/ii/bar/BarContent\.qml)' || true)
     if [ -z "$others" ] && git -C "$E4_DIR" apply -R --check "$SRC"/end4-pC/patches/*.patch 2>/dev/null; then ours=true; fi
     if $ours; then
         run git -C "$E4_DIR" checkout -q -f -- . && run git -C "$E4_DIR" clean -fdq -- scripts/screenTranslate
@@ -350,7 +350,7 @@ for p in "$SRC"/end4-pC/patches/*.patch; do
     if $DRY; then info "[dry-run] apply $(basename "$p")"
     else git -C "$E4_DIR" apply "$p" || die "Patch $(basename "$p") doesn't apply to end4-pC ${E4_COMMIT:0:8}."; fi
 done
-ok "Installed: screen translator without an API key (offline OCR), weather located by IP when no city is set"
+ok "Installed: screen translator without an API key, weather by IP, scroll the bar's left/right third for brightness/volume"
 
 # ---------- packages for the layer ----------
 step "Packages"
