@@ -3,7 +3,7 @@
 Syn's desktop, installable on any Arch-based machine (CachyOS recommended) with one command:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Syncrose1/syns-noctalia/dotfiles/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Syncrose1/syns-dotfiles/main/install.sh | bash
 ```
 
 Run the same command again on an installed machine for a menu: update, arrange monitors,

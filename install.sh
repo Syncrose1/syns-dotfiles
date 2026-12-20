@@ -4,7 +4,7 @@
 # and a thin layer of Syn's settings on top. Personal things (own apps, binds, host files) are
 # not in here: they go in custom/extra/ via a separate private add-on.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Syncrose1/syns-noctalia/dotfiles/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Syncrose1/syns-dotfiles/main/install.sh | bash
 #
 # Options (pass after "bash -s --" when piping):
 #   --yes             accept every default without asking
@@ -18,8 +18,8 @@
 
 set -euo pipefail
 
-REPO="Syncrose1/syns-noctalia"
-BRANCH="${SYNS_DOTFILES_BRANCH:-dotfiles}"
+REPO="Syncrose1/syns-dotfiles"
+BRANCH="${SYNS_DOTFILES_BRANCH:-main}"
 STATE="$HOME/.local/state/syns-dotfiles"
 II_REPO="${SYNS_II_REPO:-https://github.com/end-4/dots-hyprland.git}"   # override: tests
 E4_REPO="${SYNS_E4_REPO:-https://github.com/pctrade/end4-pC.git}"
