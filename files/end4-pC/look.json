@@ -12,7 +12,7 @@
       "theme": "Tela"
     },
     "palette": {
-      "accentColor": "#E4E2E3",
+      "accentColor": "",
       "namedScheme": "",
       "namedSchemePrimary": "",
       "namedSchemeSecondary": "",
@@ -144,7 +144,7 @@
         "style": "digital",
         "styleLocked": "cookie",
         "x": 1568,
-        "y": 755,
+        "y": 737,
         "z": 1
       },
       "customImage": {
@@ -409,7 +409,15 @@
     },
     "verbose": true,
     "vertical": false,
-    "widgetStyles": [],
+    "widgetStyles": [
+      {
+        "borderWidth": 0,
+        "mode": "separated",
+        "padding": 5,
+        "radius": 20,
+        "widget": "activeWindow"
+      }
+    ],
     "workspaces": {
       "alwaysShowNumbers": false,
       "indicatorStyle": "dot",
@@ -482,7 +490,7 @@
       "blur": {
         "enabled": true,
         "passes": 3,
-        "size": 1
+        "size": 7
       },
       "inactiveOpacity": 0.9,
       "rounding": 22,

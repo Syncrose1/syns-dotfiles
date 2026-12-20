@@ -51,7 +51,8 @@ function SYNS_PLACE_WORKSPACES()
     end
     if focused and focused.name then hl.dispatch(hl.dsp.focus({ workspace = focused.name })) end
 end
-for _, ev in ipairs({ "hyprland.start", "monitor.added", "monitor.removed" }) do
+-- Also after every config reload: a reload drops these rules (end4-pC's Settings trigger reloads too)
+for _, ev in ipairs({ "hyprland.start", "monitor.added", "monitor.removed", "config.reloaded" }) do
     -- Delayed slightly so Hyprland has finished setting the monitor up
     hl.on(ev, function () hl.exec_cmd("sleep 1; hyprctl eval 'SYNS_PLACE_WORKSPACES()'") end)
 end
