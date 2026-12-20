@@ -118,12 +118,13 @@ KEYS
 ~/.config/hypr/custom/extra/*.lua      Your own Hyprland additions (never touched by the installer)
 ~/.config/hypr/custom/hosts/<host>.lua This machine's monitors and env (syns-host-init writes it)
 end4-pC Settings (Super+Escape)       Bar, panels, colours, keyboard layout, Hyprland look
+Monitor Settings (launcher)           Arrange displays, resolution, refresh rate, scale (saves monitors.lua)
 syns-host-init [--force]              Recreate this machine's host file from its monitors
 CMDS
 }
 menu_monitors() {
     if $IN_HYPR && has nwg-displays; then info "Opening Monitor Settings..."; nwg-displays >/dev/null 2>&1 &
-    else warn "Run this from inside Hyprland, or open nwg-displays from the launcher."; fi
+    else warn "Run this from inside Hyprland, or open Monitor Settings from the launcher."; fi
 }
 update_label="" update_list=""
 check_updates() { # what's new on GitHub since this machine's install (silent when offline)
@@ -239,6 +240,7 @@ else
     MANAGED+=(.config/hypr .config/fish .config/fontconfig .config/kitty .config/foot .config/fuzzel .config/matugen)
 fi
 for b in "${OUR_BINS[@]}" "${OLD_BINS[@]}"; do MANAGED+=(".local/bin/$b"); done
+MANAGED+=(.local/share/applications/nwg-displays.desktop)
 MANAGED+=(.local/state/noctalia .config/noctalia .config/qylock .local/share/qylock .local/share/quickshell-lockscreen)
 mapfile -t MANAGED < <(printf '%s\n' "${MANAGED[@]}" | awk '!seen[$0]++')   # once each: a second cp -a would nest
 step "Backing up your current configs"
@@ -367,6 +369,11 @@ run mkdir -p "$H/custom/extra" "$H/custom/hosts" "$HOME/.local/bin"
 for f in variables env general rules keybinds execs; do run cp "$SRC/hypr/custom/$f.lua" "$H/custom/$f.lua"; done
 for b in "${OUR_BINS[@]}"; do run install -m755 "$SRC/bin/$b" "$HOME/.local/bin/$b"; done
 ok "Hyprland layer in ~/.config/hypr/custom/ (your own additions go in custom/extra/)"
+# Monitor Settings: nwg-displays under a name you'd search for; it saves to monitors.lua, which ii loads
+run mkdir -p "$HOME/.local/share/applications"
+run cp "$SRC/applications/nwg-displays.desktop" "$HOME/.local/share/applications/nwg-displays.desktop"
+has nwg-displays && ok "Monitor Settings (search \"monitor\" in the launcher)" \
+    || warn "Monitor Settings needs nwg-displays (sudo pacman -S nwg-displays)"
 
 # Kitty: Syn's block after ii's config (replaced, never duplicated)
 KC="$HOME/.config/kitty/kitty.conf"

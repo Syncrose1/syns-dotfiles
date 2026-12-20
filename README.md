@@ -15,7 +15,7 @@ shortcuts, restore a backup.
 |---|---|---|
 | Base | Hyprland config, fish, kitty, foot, fuzzel, fonts, matugen theming | [end-4's illogical-impulse](https://github.com/end-4/dots-hyprland), installed by its own installer at a pinned commit |
 | Shell | Bar, launcher, panels, notifications, lock screen, Settings | [pctrade's end4-pC](https://github.com/pctrade/end4-pC) at a pinned commit, plus two patches (below) |
-| Syn's layer | Workspaces that follow monitors, host file per machine, Zen as browser, adaptive pointer, translucent kitty, font fallback, Syn's end4-pC look | this repo |
+| Syn's layer | **Monitor Settings** (nwg-displays, in the launcher), workspaces that follow monitors, host file per machine, Zen as browser, adaptive pointer, translucent kitty, font fallback, Syn's end4-pC look | this repo |
 
 The patches to end4-pC:
 
@@ -67,6 +67,8 @@ At the login screen choose **Hyprland**, not the UWSM session (ii's requirement)
   never touched by the installer.
 - `~/.config/hypr/custom/hosts/<hostname>.lua`: this machine's monitors and environment.
   `syns-host-init --force` recreates it.
+- **Monitor Settings** (search "monitor" in the launcher): arrange displays, resolution, refresh
+  rate, scale. It saves to `~/.config/hypr/monitors.lua`, which loads after the host file and wins.
 - end4-pC Settings (Super+Escape): bar, panels, colours, keyboard layout, Hyprland look.
   end4-pC writes Hyprland settings to `hyprland/shellOverrides/main.lua`, which loads after
   `custom/`, so change those there, not in Lua.
