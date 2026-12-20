@@ -454,6 +454,8 @@ if $IN_HYPR; then
         pgrep -x "$pat" >/dev/null 2>&1 && { run pkill -x "$pat"; info "Stopped $pat"; }
     done
     run hyprctl reload >/dev/null && ok "Hyprland reloaded"
+    # A reload drops the workspace-to-monitor rules, which are only rebuilt at login and on hotplug
+    $DRY || { sleep 1; hyprctl eval 'SYNS_PLACE_WORKSPACES()' >/dev/null 2>&1 || true; }
     errs=$($DRY || hyprctl configerrors 2>/dev/null | grep -v '^\s*$' || true)
     [ -n "${errs:-}" ] && warn "Hyprland reported: $errs"
     run hyprctl dispatch 'hl.dsp.exec_cmd("qs -c end4-pC")' >/dev/null && ok "end4-pC started"
