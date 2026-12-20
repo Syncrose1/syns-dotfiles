@@ -29,6 +29,9 @@ The patches to end4-pC:
    third for volume (end4-pC only had thin strips in the top corners). Clicks pass through.
 4. **Window title on one line**: the faint app name above it is gone, so the title sits on the
    bar's centre line with everything else.
+5. **Cheatsheet (Super+/)**: ii's keybind cheatsheet, which end4-pC dropped, ported back. It lists
+   the live binds by category (a description starting `Category:` puts a bind under that heading),
+   so your own binds in `custom/` show up too.
 
 ## Options
 
@@ -68,7 +71,8 @@ At the login screen choose **Hyprland**, not the UWSM session (ii's requirement)
 ## Your own changes
 
 - `~/.config/hypr/custom/extra/*.lua`: your Hyprland additions. Loaded last, in name order,
-  never touched by the installer.
+  never touched by the installer. Give binds a description like `"Apps: Obsidian"` to list them
+  under that heading in the cheatsheet.
 - `~/.config/hypr/custom/hosts/<hostname>.lua`: this machine's monitors and environment.
   `syns-host-init --force` recreates it.
 - **Monitor Settings** (search "monitor" in the launcher): arrange displays, resolution, refresh

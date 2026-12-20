@@ -103,7 +103,7 @@ INSTALLED=false
 menu_keys() {
     step "Keyboard shortcuts (end-4's, plus a few of Syn's)"
     cat <<'KEYS' | sed 's/^/    /'
-Super (tap)          Launcher; type < for every keybind      Super+/          Keybind cheat sheet
+Super (tap)          Launcher; type < to search keybinds     Super+/          Cheatsheet: every keybind
 Super+Return         Terminal                                Super+W          Browser
 Super+E              Files                                   Super+Q          Close window
 Super+1..0           Workspace                               Super+Shift+1..0 Move window there
@@ -111,6 +111,7 @@ Super+Shift+S        Screenshot a region                     Super+Shift+X    Co
 Super+Shift+T        Translate what's on screen (offline OCR, no API key)
 Super+V              Clipboard history                       Ctrl+Super+T     Wallpaper
 Super+Escape         end4-pC Settings                        Super+L          Lock
+Ctrl+Super+Shift+D   Light / dark mode
 Ctrl+Alt+Up/Down/0   Kitty opacity (0 resets)
 KEYS
     step "Your config"
@@ -337,10 +338,10 @@ if [ -d "$E4_DIR/.git" ] && [ -n "$(git -C "$E4_DIR" status --porcelain 2>/dev/n
     # Only Syn's patches from a previous run? Then just undo them. Anything else is the user's own
     # work: keep it in a stash rather than lose it.
     ours=false
-    others=$(git -C "$E4_DIR" status --porcelain | grep -v -E ' (modules/common/models/gCloud/|modules/ii/screenTranslator/|scripts/screenTranslate/|services/Weather\.qml|modules/ii/bar/BarContent\.qml|modules/ii/bar/ActiveWindow\.qml)' || true)
+    others=$(git -C "$E4_DIR" status --porcelain | grep -v -E ' (modules/common/models/gCloud/|modules/ii/screenTranslator/|scripts/screenTranslate/|services/Weather\.qml|modules/ii/bar/BarContent\.qml|modules/ii/bar/ActiveWindow\.qml|modules/ii/cheatsheet/|services/CheatsheetBinds\.qml|modules/common/Config\.qml|panelFamilies/IllogicalImpulseFamily\.qml)' || true)
     if [ -z "$others" ] && git -C "$E4_DIR" apply -R --check "$SRC"/end4-pC/patches/*.patch 2>/dev/null; then ours=true; fi
     if $ours; then
-        run git -C "$E4_DIR" checkout -q -f -- . && run git -C "$E4_DIR" clean -fdq -- scripts/screenTranslate
+        run git -C "$E4_DIR" checkout -q -f -- . && run git -C "$E4_DIR" clean -fdq -- scripts/screenTranslate modules/ii/cheatsheet services/CheatsheetBinds.qml
     else
         run git -C "$E4_DIR" stash push -q -u -m "syns-dotfiles $TS" && warn "Your own end4-pC changes are saved: git -C ${E4_DIR/#$HOME/~} stash list"
     fi
@@ -350,7 +351,7 @@ for p in "$SRC"/end4-pC/patches/*.patch; do
     if $DRY; then info "[dry-run] apply $(basename "$p")"
     else git -C "$E4_DIR" apply "$p" || die "Patch $(basename "$p") doesn't apply to end4-pC ${E4_COMMIT:0:8}."; fi
 done
-ok "Installed: screen translator without an API key, weather by IP, bar scroll by thirds, centred window title"
+ok "Installed: screen translator without an API key, weather by IP, bar scroll by thirds, centred window title, cheatsheet (Super+/)"
 
 # ---------- packages for the layer ----------
 step "Packages"

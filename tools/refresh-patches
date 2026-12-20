@@ -4,14 +4,16 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 E="$HOME/.config/quickshell/end4-pC"
-git -C "$E" add -N scripts/screenTranslate 2>/dev/null || true
+git -C "$E" add -N scripts/screenTranslate modules/ii/cheatsheet services/CheatsheetBinds.qml 2>/dev/null || true
 git -C "$E" diff -- modules/common/models/gCloud modules/ii/screenTranslator scripts/screenTranslate \
     >"$repo/files/end4-pC/patches/0001-screen-translator-without-google-cloud.patch"
 git -C "$E" diff -- services/Weather.qml >"$repo/files/end4-pC/patches/0002-weather-ip-location-fallback.patch"
 git -C "$E" diff -- modules/ii/bar/BarContent.qml >"$repo/files/end4-pC/patches/0003-bar-thirds-scroll-brightness-volume.patch"
 git -C "$E" diff -- modules/ii/bar/ActiveWindow.qml >"$repo/files/end4-pC/patches/0004-window-title-single-line.patch"
-git -C "$E" reset -q scripts/screenTranslate 2>/dev/null || true
+git -C "$E" diff -- modules/ii/cheatsheet services/CheatsheetBinds.qml modules/common/Config.qml panelFamilies/IllogicalImpulseFamily.qml \
+    >"$repo/files/end4-pC/patches/0005-cheatsheet-ported-from-ii.patch"
+git -C "$E" reset -q scripts/screenTranslate modules/ii/cheatsheet services/CheatsheetBinds.qml 2>/dev/null || true
 git -C "$E" rev-parse HEAD >"$repo/files/end4-pC/COMMIT"
-other=$(git -C "$E" status --porcelain | grep -v -E 'modules/common/models/gCloud|modules/ii/screenTranslator|scripts/screenTranslate|services/Weather.qml|modules/ii/bar/BarContent.qml|modules/ii/bar/ActiveWindow.qml' || true)
+other=$(git -C "$E" status --porcelain | grep -v -E 'modules/common/models/gCloud|modules/ii/screenTranslator|scripts/screenTranslate|services/Weather.qml|modules/ii/bar/BarContent.qml|modules/ii/bar/ActiveWindow.qml|modules/ii/cheatsheet|services/CheatsheetBinds.qml|modules/common/Config.qml|panelFamilies/IllogicalImpulseFamily.qml' || true)
 [ -n "$other" ] && { echo "Other changes in the checkout, not in any patch:"; echo "$other"; }
 echo "Patches rebuilt against $(cut -c1-8 "$repo/files/end4-pC/COMMIT")"
