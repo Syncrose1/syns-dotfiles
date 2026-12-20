@@ -6,6 +6,12 @@
 -- Normal pointer acceleration
 hl.config({ input = { accel_profile = "adaptive" } })
 
+-- No automatic HDR: Hyprland's default (cm_auto_hdr = 1) switches the monitor to HDR/10-bit whenever a
+-- fullscreen app asks for it (browsers, mpv, games), so the screen blanks, re-syncs and SDR content looks
+-- washed out on monitors that aren't real HDR panels. With a true HDR monitor, set it back to 1 in
+-- custom/extra/*.lua (or put cm = "hdr" on that monitor in your host file).
+hl.config({ render = { cm_auto_hdr = 0 } })
+
 -- This machine's monitors and env: custom/hosts/<hostname>.lua (syns-host-init writes it)
 local function read_hostname()
     local f = io.open("/etc/hostname", "r")
