@@ -143,7 +143,7 @@
         "showOnlyWhenLocked": false,
         "style": "digital",
         "styleLocked": "cookie",
-        "x": 1568,
+        "x": 1567,
         "y": 737,
         "z": 1
       },
@@ -436,6 +436,17 @@
   "calendar": {
     "locale": "en-GB"
   },
+  "cheatsheet": {
+    "fontSize": {
+      "comment": 12,
+      "key": 12
+    },
+    "splitButtons": false,
+    "superKey": "",
+    "useFnSymbol": false,
+    "useMacSymbol": false,
+    "useMouseSymbol": false
+  },
   "conflictKiller": {
     "autoKillNotificationDaemons": true,
     "autoKillTrays": true
@@ -512,9 +523,9 @@
       "gapsOut": 5
     },
     "idle": {
-      "lock": 300,
+      "lock": 1800,
       "screenOff": 600,
-      "suspend": 10800
+      "suspend": 0
     },
     "misc": {
       "focusOnActivate": true
@@ -686,7 +697,7 @@
       "soundVolume": 100
     },
     "keepRightSidebarLoaded": true,
-    "leftLastPage": "home",
+    "leftLastPage": "media",
     "leftRememberPage": true,
     "media": {
       "artColors": false,

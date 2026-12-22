@@ -454,6 +454,16 @@ if [ -f "$SO" ] && [ -f "$E4_DIR/scripts/hyprland/hyprconfigurator.py" ]; then
     run python3 "$E4_DIR/scripts/hyprland/hyprconfigurator.py" --file "$SO" --set input:kb_layout "$KB" >/dev/null
 fi
 
+# Idle timings: end4-pC keeps them in its config and writes them to hypridle.conf only when changed in
+# Settings, so ii's file (lock 5 min, sleep 15 min) would win. Write Syn's (lock 30 min, no sleep) with
+# end4-pC's own tool whenever Syn's look is applied; updates keep this machine's choice.
+HI="$H/hypridle.conf"; HIC="$E4_DIR/scripts/hyprland/hypridleconfigurator.py"
+if $apply_look && [ -f "$HI" ] && [ -f "$HIC" ] && [ -s "$CFG" ]; then
+    lk=$(jq -r '.hyprland.idle.lock // 1800' "$CFG"); so=$(jq -r '.hyprland.idle.screenOff // 600' "$CFG"); sp=$(jq -r '.hyprland.idle.suspend // 0' "$CFG")
+    run python3 "$HIC" --file "$HI" --lock "$lk" --screen-off "$so" --suspend "$sp" >/dev/null \
+        && ok "Idle: lock after $((lk / 60)) min, screen off after $((so / 60)) min, $([ "$sp" -gt 0 ] && echo "sleep after $((sp / 60)) min" || echo "no automatic sleep")"
+fi
+
 # ---------- login ----------
 dm_on=false
 for dm in sddm gdm ly greetd lightdm plasmalogin; do systemctl is-enabled "$dm" >/dev/null 2>&1 && dm_on=true; done

@@ -65,7 +65,8 @@ Pass them after `bash -s --` when piping, e.g. `curl ... | bash -s -- --dry-run`
 6. Installs Syn's layer into `~/.config/hypr/custom/`, kitty's block, the font fallback.
 7. Creates `custom/hosts/<hostname>.lua` from your monitors (and NVIDIA, if it drives a display).
 8. Applies Syn's end4-pC look on the first install (asks first), sets the keyboard layout from
-   the system (`localectl`), and turns weather on. **On the first install only**, sets the default
+   the system (`localectl`), turns weather on, and sets the idle timings: lock after 30 minutes,
+   screen off after 10, no automatic sleep (change them in end4-pC Settings). **On the first install only**, sets the default
    wallpaper (`~/Pictures/Wallpapers/4k_sakura_mountains.jpg`); after that it never touches your
    background.
 9. Reloads Hyprland and starts end4-pC.
